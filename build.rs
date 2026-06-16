@@ -34,6 +34,10 @@ fn main() {
         );
     }
 
+    // Expose the vendored C directory to the differential tests (used as a source
+    // of real, structured data at CHD hunk sizes).
+    println!("cargo:rustc-env=LZMA_SDK_C_DIR={}", c_dir.display());
+
     // Single-threaded build (`Z7_ST` excludes the LzFindMt.* multithread paths,
     // which are out of scope for this port).
     cc::Build::new()

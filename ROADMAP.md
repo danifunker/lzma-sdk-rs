@@ -58,12 +58,17 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
       trigger the price-rebuild cadence and the `kNumOpts` overflow path.
 - [x] CHD hunk sizes covered (4096, 19584, 65536).
 - [x] Decoder round-trips the whole corpus (pure-Rust + C cross-check).
-- [ ] Optional: dump real CHD hunks as fixtures (synthetic sizes already covered).
+- [x] Real-data differential: the vendored C sources chunked at CHD hunk sizes,
+      diffed live vs C (`rust_encode_matches_c_on_real_data`).
 
 ## L5 — Polish & publish
 
-- [ ] Remove `#![allow(dead_code)]`; docs pass; `cargo doc` clean.
-- [ ] Confirm crate-name availability; fill `repository`/metadata; tag release.
+- [x] Removed `#![allow(dead_code)]`; pruned dead items; `cargo clippy` clean.
+- [x] `cargo doc --no-deps` clean; `cargo fmt` applied.
+- [x] Version set to `0.1.0`.
+- [ ] Before publishing (needs human input): confirm `lzma-sdk-rs` is free on
+      crates.io (couldn't reach the registry from this environment) and fill the
+      `repository` URL in `Cargo.toml`, then `cargo publish` / tag.
 
 ---
 
@@ -83,4 +88,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
   across a broad corpus (`optimum.rs` + `optimum_dp.rs`). Price tables, GetOptimum
   DP, Backward, and the CodeOneBlock loop ported faithfully. Bug found & fixed:
   the DP's `reps` must persist across iterations (len==1 steps leave them
-  unchanged). Remaining: L5 polish (remove `#![allow(dead_code)]`, docs, publish).
+  unchanged).
+- 2026-06-15: **L5 done — publish-ready.** Real-data differential added; dead code
+  removed; clippy/doc/fmt clean; version 0.1.0. Only crates.io name check + repo
+  URL remain (need human input). The port is complete.

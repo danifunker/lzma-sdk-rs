@@ -24,8 +24,6 @@ pub const NUM_BIT_PRICE_SHIFT_BITS: u32 = 4;
 
 // --- Match / length model (LzmaEnc.c:257-319) ---
 
-/// `LZMA_NUM_REPS`: number of recent-distance rep slots.
-pub const NUM_REPS: usize = 4;
 /// `LZMA_MATCH_LEN_MIN`: shortest encodable match.
 pub const MATCH_LEN_MIN: u32 = 2;
 
@@ -69,22 +67,8 @@ pub const REP_NEXT_STATES: [u8; NUM_STATES] = [8, 8, 8, 8, 8, 8, 8, 11, 11, 11, 
 /// Next state after encoding a short rep (`kShortRepNextStates`).
 pub const SHORT_REP_NEXT_STATES: [u8; NUM_STATES] = [9, 9, 9, 9, 9, 9, 9, 11, 11, 11, 11, 11];
 
-/// `IsLitState(s)`: true when state `s` was reached via a literal.
-#[inline]
-pub fn is_lit_state(state: u8) -> bool {
-    state < 7
-}
-
-/// `GetLenToPosState(len)` (`LzmaEnc.c:627`): map a match length to its
-/// pos-slot state bucket.
-#[inline]
-pub fn len_to_pos_state(len: u32) -> u32 {
-    if len < NUM_LEN_TO_POS_STATES + 1 {
-        len - 2
-    } else {
-        NUM_LEN_TO_POS_STATES - 1
-    }
-}
+// `IsLitState` (state < 7) and `GetLenToPosState` live with their callers
+// (`encoder`/`optimum`), so they are not duplicated here.
 
 #[cfg(test)]
 mod tests {

@@ -14,8 +14,9 @@
 
 use crate::price::ProbPrices;
 use crate::state::{
-    LEN_NUM_HIGH_SYMBOLS, LEN_NUM_LOW_SYMBOLS, LEN_NUM_SYMBOLS_TOTAL, MATCH_LEN_MIN, NUM_ALIGN_BITS,
-    NUM_FULL_DISTANCES, NUM_LEN_TO_POS_STATES, NUM_POS_SLOT_BITS, START_POS_MODEL_INDEX,
+    LEN_NUM_HIGH_SYMBOLS, LEN_NUM_LOW_SYMBOLS, LEN_NUM_SYMBOLS_TOTAL, MATCH_LEN_MIN,
+    NUM_ALIGN_BITS, NUM_FULL_DISTANCES, NUM_LEN_TO_POS_STATES, NUM_POS_SLOT_BITS,
+    START_POS_MODEL_INDEX,
 };
 
 pub const NUM_OPTS: usize = 1 << 11;
@@ -24,7 +25,6 @@ pub const MARK_LIT: u32 = 0xFFFF_FFFF;
 pub const NUM_POS_STATES_MAX: usize = 16;
 pub const DIST_TABLE_SIZE_MAX: usize = 64; // kDicLogSizeMax * 2
 const ALIGN_TABLE_SIZE: usize = 1 << NUM_ALIGN_BITS;
-const ALIGN_MASK: u32 = (1 << NUM_ALIGN_BITS) - 1;
 const END_POS_MODEL_INDEX: u32 = 14;
 const NUM_BIT_PRICE_SHIFT_BITS: u32 = 4;
 
@@ -298,7 +298,8 @@ impl Prices {
                 self.pos_slot_prices[lps][slot * 2 + 1] = price + self.pp.price_1(prob);
             }
 
-            let mut delta = ((END_POS_MODEL_INDEX / 2 - 1) - NUM_ALIGN_BITS) << NUM_BIT_PRICE_SHIFT_BITS;
+            let mut delta =
+                ((END_POS_MODEL_INDEX / 2 - 1) - NUM_ALIGN_BITS) << NUM_BIT_PRICE_SHIFT_BITS;
             let mut slot = (END_POS_MODEL_INDEX / 2) as usize;
             while slot < dist_table_size2 {
                 self.pos_slot_prices[lps][slot * 2] += delta;

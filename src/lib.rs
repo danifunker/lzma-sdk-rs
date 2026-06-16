@@ -19,10 +19,6 @@
 //! corpus (verified by `cargo test --features cref`). The match finder, optimal
 //! parser, decoder, and symbol layer are all complete. See `ROADMAP.md`.
 
-// Temporary: many ported items are wired up but not yet reachable from `encode`
-// while the encoder is under construction. Remove once `optimum`/`encoder` land.
-#![allow(dead_code)]
-
 mod price;
 mod props;
 mod rangecoder;

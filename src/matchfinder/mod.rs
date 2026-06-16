@@ -131,9 +131,8 @@ impl<'a> MatchFinder<'a> {
         let h2 = (temp & (HASH2_SIZE as u32 - 1)) as usize;
         let temp = temp ^ ((self.input[cur + 2] as u32) << 8);
         let h3 = (temp & (HASH3_SIZE as u32 - 1)) as usize;
-        let hv =
-            ((temp ^ (self.crc[self.input[cur + 3] as usize] << CRC_SHIFT_1)) & self.hash_mask)
-                as usize;
+        let hv = ((temp ^ (self.crc[self.input[cur + 3] as usize] << CRC_SHIFT_1)) & self.hash_mask)
+            as usize;
 
         let h2i = h2;
         let h3i = FIX3_HASH_SIZE + h3;
@@ -152,17 +151,26 @@ impl<'a> MatchFinder<'a> {
         let mut short_recorded = false;
         let mut chosen_d = 0u32;
         if d2 < mmm && self.input[cur - d2 as usize] == self.input[cur] {
-            out.push(Match { len: 2, dist: d2 - 1 });
+            out.push(Match {
+                len: 2,
+                dist: d2 - 1,
+            });
             if self.input[cur - d2 as usize + 2] == self.input[cur + 2] {
                 chosen_d = d2;
                 short_recorded = true;
             } else if d3 < mmm && self.input[cur - d3 as usize] == self.input[cur] {
-                out.push(Match { len: 0, dist: d3 - 1 });
+                out.push(Match {
+                    len: 0,
+                    dist: d3 - 1,
+                });
                 chosen_d = d3;
                 short_recorded = true;
             }
         } else if d3 < mmm && self.input[cur - d3 as usize] == self.input[cur] {
-            out.push(Match { len: 0, dist: d3 - 1 });
+            out.push(Match {
+                len: 0,
+                dist: d3 - 1,
+            });
             chosen_d = d3;
             short_recorded = true;
         }
@@ -308,7 +316,10 @@ mod cref_tests {
             i += 1;
             let mut v = Vec::with_capacity(pairs);
             for _ in 0..pairs {
-                v.push(Match { len: buf[i], dist: buf[i + 1] });
+                v.push(Match {
+                    len: buf[i],
+                    dist: buf[i + 1],
+                });
                 i += 2;
             }
             all.push(v);
@@ -338,7 +349,10 @@ mod cref_tests {
     #[test]
     fn matchfinder_matches_c_reference() {
         check("zeros", &vec![0u8; 3000]);
-        check("text", &b"the quick brown fox jumps over the lazy dog. ".repeat(64));
+        check(
+            "text",
+            &b"the quick brown fox jumps over the lazy dog. ".repeat(64),
+        );
         check("abc", &b"abcabcabcabc".repeat(120));
         check(
             "counter",

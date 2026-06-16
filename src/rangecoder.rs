@@ -39,16 +39,6 @@ impl RangeEncoder {
         }
     }
 
-    /// Number of bytes emitted so far.
-    pub fn len(&self) -> usize {
-        self.out.len()
-    }
-
-    /// True if nothing has been emitted yet.
-    pub fn is_empty(&self) -> bool {
-        self.out.is_empty()
-    }
-
     /// `RangeEnc_ShiftLow` (`LzmaEnc.c:685`): emit the next settled byte, counting
     /// pending `0xFF` carry bytes in `cache_size`.
     fn shift_low(&mut self) {
@@ -56,7 +46,8 @@ impl RangeEncoder {
         let high = (self.low >> 32) as u32;
         self.low = u64::from(low << 8);
         if low < 0xFF00_0000 || high != 0 {
-            self.out.push((u32::from(self.cache).wrapping_add(high)) as u8);
+            self.out
+                .push((u32::from(self.cache).wrapping_add(high)) as u8);
             self.cache = (low >> 24) as u8;
             if self.cache_size != 0 {
                 let byte = (0xFFu32.wrapping_add(high)) as u8;

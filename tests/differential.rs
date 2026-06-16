@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 use lzma_sdk_rs::LzmaProps;
 
 fn gold_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("gold")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("gold")
 }
 
 /// One gold case: input file, expected raw stream, and the props used to produce
@@ -48,7 +50,7 @@ fn load_manifest() -> Vec<GoldCase> {
 }
 
 #[test]
-#[ignore = "requires the encoder (L3) and generated gold vectors; see tests/gold/README.md"]
+#[ignore = "requires generated gold vectors; see tests/gold/README.md (the `cref` feature is the primary differential rig)"]
 fn differential_against_gold() {
     let cases = load_manifest();
     if cases.is_empty() {
@@ -67,7 +69,8 @@ fn differential_against_gold() {
 
         let got = lzma_sdk_rs::encode(&input, &case.props);
         assert_eq!(
-            got, expected,
+            got,
+            expected,
             "encode mismatch for gold case '{}' ({} bytes in)",
             case.name,
             input.len()
@@ -80,7 +83,11 @@ fn differential_against_gold() {
         #[cfg(feature = "decode")]
         {
             let decoded = lzma_sdk_rs::decode_raw(&got, &case.props.decoder_props(), input.len());
-            assert_eq!(decoded, input, "round-trip mismatch for gold case '{}'", case.name);
+            assert_eq!(
+                decoded, input,
+                "round-trip mismatch for gold case '{}'",
+                case.name
+            );
         }
     }
 }

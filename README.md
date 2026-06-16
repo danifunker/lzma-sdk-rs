@@ -33,21 +33,24 @@ With the `decode` feature, `decode_raw(stream, &dprops, out_len)` reverses it.
 
 ## Status
 
-**Work in progress.** Implemented and unit-tested: properties/normalization
-(`LzmaProps`), the probability price table, and the range-encoder primitives.
-Stubbed pending the differential rig: the BT4 match finder, the optimal parser,
-the full encode loop, and the decoder. See [`CLAUDE.md`](CLAUDE.md) for the
-porting map, the bit-exactness hazards, and the milestone plan (L0–L5).
+**`encode` is byte-identical to the C `LzmaEnc_MemEncode`.** The full pipeline is
+implemented and verified against the compiled reference: properties, range coder,
+BT4 match finder, the `GetOptimum` optimal parser, the symbol layer, and a
+matching decoder. See [`CLAUDE.md`](CLAUDE.md) for the porting map and the
+bit-exactness hazards, and [`ROADMAP.md`](ROADMAP.md) for milestone history.
 
 ## Testing
 
 ```sh
-cargo test                                   # unit + always-on integration tests
-cargo test --test differential -- --ignored  # byte-exact vs C (needs gold vectors)
+cargo test                            # pure-Rust: round-trips, props, unit tests
+cargo test --features "cref decode"   # differential vs the compiled C reference
 ```
 
-Gold vectors are generated from the vendored C reference; see
-[`tests/gold/README.md`](tests/gold/README.md).
+The `cref` feature compiles the vendored 7-zip C via `build.rs` and asserts the
+Rust output equals `LzmaEnc_MemEncode` byte-for-byte across a broad corpus and
+over real files chunked at CHD hunk sizes. (A file-based gold-vector rig also
+exists for environments without a C compiler; see
+[`tests/gold/README.md`](tests/gold/README.md).)
 
 ## License
 

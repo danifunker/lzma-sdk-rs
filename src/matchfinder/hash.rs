@@ -16,8 +16,6 @@ pub const FIX4_HASH_SIZE: usize = HASH2_SIZE + HASH3_SIZE;
 
 /// `kLzHash_CrcShift_1`.
 pub const CRC_SHIFT_1: u32 = 5;
-/// `kLzHash_CrcShift_2`.
-pub const CRC_SHIFT_2: u32 = 10;
 
 // Compile-time enforcement of the "Required" invariants documented in LzHash.h.
 const _: () = assert!(HASH2_SIZE >= 1 << 8);

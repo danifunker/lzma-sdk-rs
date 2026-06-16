@@ -110,11 +110,7 @@ impl LzmaProps {
             // Round up to the next 1 MiB (2^20) boundary, guarding overflow.
             let mask = (1u32 << 20) - 1;
             let aligned = d.wrapping_add(mask) & !mask;
-            if aligned < d {
-                d
-            } else {
-                aligned
-            }
+            if aligned < d { d } else { aligned }
         } else {
             // Smallest value of the form (2 + (i&1)) << (i>>1) that is >= d,
             // starting at i = 22 (LzmaEnc.c:3058-3064).

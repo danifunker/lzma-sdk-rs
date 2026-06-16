@@ -93,8 +93,10 @@ impl<'a> RangeDecoder<'a> {
     /// ignored; the next 4 bytes (big-endian) seed `code`.
     fn new(input: &'a [u8]) -> Self {
         let b = |i: usize| input.get(i).copied().unwrap_or(0);
-        let code =
-            (u32::from(b(1)) << 24) | (u32::from(b(2)) << 16) | (u32::from(b(3)) << 8) | u32::from(b(4));
+        let code = (u32::from(b(1)) << 24)
+            | (u32::from(b(2)) << 16)
+            | (u32::from(b(3)) << 8)
+            | u32::from(b(4));
         RangeDecoder {
             input,
             pos: 5,
@@ -209,9 +211,12 @@ pub fn decode_raw(input: &[u8], props: &[u8; 5], out_len: usize) -> Vec<u8> {
 
         if rc.decode_bit(&mut probs.is_match[state as usize][pos_state]) == 0 {
             // ---- literal ----
-            let prev = if out.is_empty() { 0u32 } else { u32::from(out[out.len() - 1]) };
-            let lit_state =
-                (((out.len() as u32 & lp_mask) << lc) + (prev >> (8 - lc))) as usize;
+            let prev = if out.is_empty() {
+                0u32
+            } else {
+                u32::from(out[out.len() - 1])
+            };
+            let lit_state = (((out.len() as u32 & lp_mask) << lc) + (prev >> (8 - lc))) as usize;
             let base = 0x300 * lit_state;
             let table = &mut probs.literal[base..base + 0x300];
 

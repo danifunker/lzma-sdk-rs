@@ -12,16 +12,16 @@
 
 use crate::matchfinder::{Match, MatchFinder};
 use crate::optimum::{
-    self, len_price_update, lit_get_price, lit_matched_get_price, len_to_pos_state, Optimal, Prices,
-    INFINITY_PRICE, MARK_LIT, NUM_OPTS, REP_LEN_COUNT,
+    self, INFINITY_PRICE, MARK_LIT, NUM_OPTS, Optimal, Prices, REP_LEN_COUNT, len_price_update,
+    len_to_pos_state, lit_get_price, lit_matched_get_price,
 };
 use crate::price::ProbPrices;
 use crate::props::LzmaProps;
 use crate::rangecoder::RangeEncoder;
 use crate::state::{
-    LITERAL_NEXT_STATES, MATCH_LEN_MAX, MATCH_LEN_MIN, MATCH_NEXT_STATES, NUM_ALIGN_BITS,
-    NUM_FULL_DISTANCES, NUM_POS_SLOT_BITS, NUM_STATES, PROB_INIT_VALUE, REP_NEXT_STATES,
-    SHORT_REP_NEXT_STATES, START_POS_MODEL_INDEX, END_POS_MODEL_INDEX,
+    END_POS_MODEL_INDEX, LITERAL_NEXT_STATES, MATCH_LEN_MAX, MATCH_LEN_MIN, MATCH_NEXT_STATES,
+    NUM_ALIGN_BITS, NUM_FULL_DISTANCES, NUM_POS_SLOT_BITS, NUM_STATES, PROB_INIT_VALUE,
+    REP_NEXT_STATES, SHORT_REP_NEXT_STATES, START_POS_MODEL_INDEX,
 };
 
 const NUM_LIT_STATES: u32 = 7;
@@ -129,7 +129,13 @@ fn price_rep_0(pr: &EncProbs, pp: &ProbPrices, state: usize, ps: usize) -> u32 {
 }
 
 #[inline]
-fn price_pure_rep(pr: &EncProbs, pp: &ProbPrices, rep_index: usize, state: usize, ps: usize) -> u32 {
+fn price_pure_rep(
+    pr: &EncProbs,
+    pp: &ProbPrices,
+    rep_index: usize,
+    state: usize,
+    ps: usize,
+) -> u32 {
     let prob = pr.is_rep_g0[state];
     if rep_index == 0 {
         pp.price_0(prob) + pp.price_1(pr.is_rep0_long[state][ps])
@@ -219,9 +225,14 @@ impl<'a> Encoder<'a> {
 
     fn encode_literal(&mut self, pos: usize) {
         let ps = (pos as u32 & self.pb_mask) as usize;
-        self.rc.encode_bit(&mut self.probs.is_match[self.state as usize][ps], 0);
+        self.rc
+            .encode_bit(&mut self.probs.is_match[self.state as usize][ps], 0);
         let byte = u32::from(self.input[pos]);
-        let prev = if pos == 0 { 0 } else { u32::from(self.input[pos - 1]) };
+        let prev = if pos == 0 {
+            0
+        } else {
+            u32::from(self.input[pos - 1])
+        };
         let base = self.lit_base(pos as u32, prev);
         let table = &mut self.probs.literal[base..base + 0x300];
         if self.state < NUM_LIT_STATES {
@@ -249,28 +260,39 @@ impl<'a> Encoder<'a> {
     fn encode_distance(&mut self, len: u32, dist0: u32) {
         let len_to_pos = len_to_pos_state(len);
         let pos_slot = optimum::get_pos_slot(dist0);
-        self.rc
-            .encode_tree(&mut self.probs.pos_slot[len_to_pos], NUM_POS_SLOT_BITS, pos_slot);
+        self.rc.encode_tree(
+            &mut self.probs.pos_slot[len_to_pos],
+            NUM_POS_SLOT_BITS,
+            pos_slot,
+        );
         if pos_slot >= START_POS_MODEL_INDEX {
             let num_direct = (pos_slot >> 1) - 1;
             let base = (2 | (pos_slot & 1)) << num_direct;
             let footer = dist0 - base;
             if pos_slot < END_POS_MODEL_INDEX {
-                self.rc
-                    .encode_tree_reverse(&mut self.probs.spec_pos[base as usize..], num_direct, footer);
+                self.rc.encode_tree_reverse(
+                    &mut self.probs.spec_pos[base as usize..],
+                    num_direct,
+                    footer,
+                );
             } else {
                 self.rc
                     .encode_direct_bits(footer >> NUM_ALIGN_BITS, num_direct - NUM_ALIGN_BITS);
-                self.rc
-                    .encode_tree_reverse(&mut self.probs.align, NUM_ALIGN_BITS, footer & ALIGN_MASK);
+                self.rc.encode_tree_reverse(
+                    &mut self.probs.align,
+                    NUM_ALIGN_BITS,
+                    footer & ALIGN_MASK,
+                );
             }
         }
     }
 
     fn encode_match(&mut self, pos: usize, dist1: u32, len: u32) {
         let ps = (pos as u32 & self.pb_mask) as usize;
-        self.rc.encode_bit(&mut self.probs.is_match[self.state as usize][ps], 1);
-        self.rc.encode_bit(&mut self.probs.is_rep[self.state as usize], 0);
+        self.rc
+            .encode_bit(&mut self.probs.is_match[self.state as usize][ps], 1);
+        self.rc
+            .encode_bit(&mut self.probs.is_rep[self.state as usize], 0);
         let len_symbol = len - MATCH_LEN_MIN;
         self.probs.len.encode(&mut self.rc, len_symbol, ps);
         self.encode_distance(len, dist1 - 1);
@@ -421,7 +443,12 @@ mod tests {
         let stream = encode(input, &props);
         assert_eq!(stream.first().copied(), Some(0), "stream starts with 0x00");
         let decoded = decode_raw(&stream, &props.decoder_props(), input.len());
-        assert_eq!(decoded, input, "round-trip failed for {}-byte input", input.len());
+        assert_eq!(
+            decoded,
+            input,
+            "round-trip failed for {}-byte input",
+            input.len()
+        );
     }
 
     #[test]
@@ -442,7 +469,9 @@ mod tests {
     #[test]
     fn roundtrip_far_and_random() {
         roundtrip(&(0..6000u32).map(|i| i as u8).collect::<Vec<_>>());
-        let data: Vec<u8> = (0..4000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
+        let data: Vec<u8> = (0..4000u32)
+            .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
+            .collect();
         roundtrip(&data);
         let mut mixed = data.clone();
         mixed.extend_from_slice(&data);

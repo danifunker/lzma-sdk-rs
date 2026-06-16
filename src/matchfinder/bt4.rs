@@ -41,8 +41,8 @@ pub(crate) fn get_matches_spec1(
     if cm_check < cur_match {
         loop {
             let delta = pos - cur_match;
-            let pair = (((cyclic_buffer_pos + cyclic_buffer_size - delta)
-                % cyclic_buffer_size) as usize)
+            let pair = (((cyclic_buffer_pos + cyclic_buffer_size - delta) % cyclic_buffer_size)
+                as usize)
                 << 1;
             let pb = cur - delta as usize;
             let mut len = len0.min(len1);
@@ -55,7 +55,10 @@ pub(crate) fn get_matches_spec1(
                 }
                 if max_len < len {
                     max_len = len;
-                    out.push(Match { len, dist: delta - 1 });
+                    out.push(Match {
+                        len,
+                        dist: delta - 1,
+                    });
                     if len == len_limit {
                         son[ptr1] = pair0;
                         son[ptr0] = son[pair + 1];
@@ -110,8 +113,8 @@ pub(crate) fn skip_matches_spec(
     if cm_check < cur_match {
         loop {
             let delta = pos - cur_match;
-            let pair = (((cyclic_buffer_pos + cyclic_buffer_size - delta)
-                % cyclic_buffer_size) as usize)
+            let pair = (((cyclic_buffer_pos + cyclic_buffer_size - delta) % cyclic_buffer_size)
+                as usize)
                 << 1;
             let pb = cur - delta as usize;
             let mut len = len0.min(len1);

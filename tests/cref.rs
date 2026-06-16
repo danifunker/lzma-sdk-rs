@@ -2,14 +2,15 @@
 //! `cref` feature. Run with:
 //!
 //! ```text
-//! cargo test --features cref
-//! cargo test --features cref -- --ignored   # also the not-yet-passing encode diff
+//! cargo test --features "cref decode"
 //! ```
 //!
 //! The whole file compiles to nothing without the feature.
 #![cfg(feature = "cref")]
 
+use std::fs;
 use std::os::raw::{c_int, c_uint};
+use std::path::{Path, PathBuf};
 
 use lzma_sdk_rs::{LzmaProps, decoder_props, encode};
 
@@ -132,7 +133,11 @@ fn c_reference_round_trips() {
     for (name, input) in corpus() {
         let reduce = (input.len() as u32).max(1);
         let stream = c_encode(&input, 8, reduce);
-        assert_eq!(stream.first(), Some(&0u8), "[{name}] LZMA stream starts with 0x00");
+        assert_eq!(
+            stream.first(),
+            Some(&0u8),
+            "[{name}] LZMA stream starts with 0x00"
+        );
         let props = c_props(8, reduce);
         let decoded = c_decode(&stream, input.len(), &props);
         assert_eq!(decoded, input, "[{name}] C round-trip mismatch");
@@ -185,6 +190,67 @@ fn rust_encode_matches_c_reference() {
         let props = LzmaProps::for_level(8, reduce);
         let rust = encode(&input, &props);
         let c = c_encode(&input, 8, reduce);
-        assert_eq!(rust, c, "[{name}] Rust encode differs from C ({} bytes in)", input.len());
+        assert_eq!(
+            rust,
+            c,
+            "[{name}] Rust encode differs from C ({} bytes in)",
+            input.len()
+        );
     }
+}
+
+/// The vendored C directory (set by build.rs), used as a source of real data.
+fn vendored_c_dir() -> PathBuf {
+    match option_env!("LZMA_SDK_C_DIR") {
+        Some(d) => PathBuf::from(d),
+        None => Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("mame")
+            .join("3rdparty")
+            .join("lzma")
+            .join("C"),
+    }
+}
+
+#[test]
+fn rust_encode_matches_c_on_real_data() {
+    // Real, structured data (the vendored C sources) chunked at the CHD hunk sizes,
+    // diffed live against LzmaEnc_MemEncode. Complements the synthetic corpus.
+    let dir = vendored_c_dir();
+    let files = [
+        "LzmaEnc.c",
+        "LzmaDec.c",
+        "LzFind.c",
+        "7zTypes.h",
+        "CpuArch.h",
+    ];
+    let hunks = [4096usize, 19584, 65536];
+    let mut checked = 0usize;
+    for f in files {
+        let Ok(data) = fs::read(dir.join(f)) else {
+            continue;
+        };
+        for &h in &hunks {
+            if data.len() <= h {
+                continue;
+            }
+            for (ci, chunk) in data.chunks(h).enumerate() {
+                let reduce = chunk.len() as u32;
+                let rust = encode(chunk, &LzmaProps::chd_for_hunk(reduce));
+                let c = c_encode(chunk, 8, reduce);
+                assert_eq!(
+                    rust,
+                    c,
+                    "[{f} hunk={h} chunk={ci}] Rust != C ({} bytes)",
+                    chunk.len()
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(
+        checked > 0,
+        "no real-data files found under {}",
+        dir.display()
+    );
 }
