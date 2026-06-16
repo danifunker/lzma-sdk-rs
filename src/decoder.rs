@@ -4,9 +4,9 @@
 //!
 //! Decodes a raw stream (no `.lzma` header, no end marker) given the 5 decoder
 //! property bytes and the known output length — the inverse of [`crate::encode`]
-//! + [`crate::decoder_props`]. The ASM-optimized flat probability layout of the C
-//! is replaced with logical named arrays; the *coding order* is what must match,
-//! and it is verified byte-for-byte against the C reference (see `tests/cref.rs`).
+//! together with [`crate::decoder_props`]. The ASM-optimized flat probability
+//! layout of the C is replaced with logical named arrays; the *coding order* is
+//! what must match, and it is verified against the C reference (`tests/cref.rs`).
 //!
 //! Output fits in a single linear buffer (CHD reduces the dictionary to the hunk
 //! size), so no circular dictionary window is needed.
@@ -347,8 +347,6 @@ pub fn decode_raw(input: &[u8], props: &[u8; 5], out_len: usize) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn props_unpack() {
         // 0x5D = 93 = (2*5 + 0)*9 + 3 -> lc=3, lp=0, pb=2.

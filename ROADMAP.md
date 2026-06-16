@@ -26,10 +26,12 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
       the corpus (`rust_decode_matches_c_reference`). Validates the shared model:
       range decode, literal/matched-literal, length, distance (SpecPos/align), rep
       handling, state machine.
-- [ ] Encoder probability model state (all prob arrays) + init to `PROB_INIT_VALUE`.
-- [ ] Encoder main-loop skeleton; literal + matched-literal coding.
-- [ ] Length encoder + distance (pos-slot / align) coding.
-- [ ] Round-trip: `decode_raw(encode(x)) == x` (pure Rust, no C needed).
+- [x] Encoder probability model state (all prob arrays) + init to `PROB_INIT_VALUE`.
+- [x] Encoder symbol layer: literal, matched-literal, length, distance (pos-slot /
+      SpecPos / direct / align), new match, rep0-3 — each the inverse of a verified
+      decode path.
+- [x] Round-trip: `decode_raw(encode(x)) == x` (pure Rust) **and** C decodes the
+      Rust output. Driven by a greedy parser (valid, **not** byte-exact yet).
 
 ## L2 — BT4 match finder
 
@@ -64,5 +66,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 - 2026-06-15: Differential rig live — vendored C builds via `cc`/MSVC, C
   round-trips pass, `decoder_props` confirmed byte-exact vs C.
 - 2026-06-15: Decoder (`decoder.rs`) ported and verified decoding real C streams
-  across the corpus. Shared probability model proven correct. Next: encoder
-  symbol coding + match finder (L2) + optimal parser (L3).
+  across the corpus. Shared probability model proven correct.
+- 2026-06-15: Encoder symbol layer done (`encoder.rs`), driven by a greedy parser.
+  Verified by round-trip through both the Rust and C decoders. All symbol encoders
+  exercised. Next: BT4 match finder (L2) then optimal parser (L3) for byte-exact
+  output — these swap out the parser only, leaving the symbol layer intact.

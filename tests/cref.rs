@@ -134,7 +134,20 @@ fn rust_decode_matches_c_reference() {
 }
 
 #[test]
-#[ignore = "enable once the Rust encoder (L3) produces real streams"]
+fn c_decodes_rust_encode() {
+    // The C decoder must accept the Rust encoder's (greedy) streams — proves they
+    // are valid LZMA, independent of byte-exactness.
+    for (name, input) in corpus() {
+        let reduce = (input.len() as u32).max(1);
+        let props = LzmaProps::for_level(8, reduce);
+        let stream = encode(&input, &props);
+        let decoded = c_decode(&stream, input.len(), &props.decoder_props());
+        assert_eq!(decoded, input, "[{name}] C decode of Rust stream mismatch");
+    }
+}
+
+#[test]
+#[ignore = "enable once the optimal parser (L3) lands; greedy parse is not byte-exact"]
 fn rust_encode_matches_c_reference() {
     for (name, input) in corpus() {
         let reduce = (input.len() as u32).max(1);
