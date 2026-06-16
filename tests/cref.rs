@@ -118,6 +118,21 @@ fn decoder_props_match_c_reference() {
     }
 }
 
+#[cfg(feature = "decode")]
+#[test]
+fn rust_decode_matches_c_reference() {
+    // The Rust decoder must correctly decode real streams produced by the C
+    // encoder. This validates decoder.rs against ground truth, independent of the
+    // (not-yet-built) Rust encoder. Run: cargo test --features "cref decode"
+    for (name, input) in corpus() {
+        let reduce = (input.len() as u32).max(1);
+        let stream = c_encode(&input, 8, reduce);
+        let props = c_props(8, reduce);
+        let decoded = lzma_sdk_rs::decode_raw(&stream, &props, input.len());
+        assert_eq!(decoded, input, "[{name}] Rust decode of C stream mismatch");
+    }
+}
+
 #[test]
 #[ignore = "enable once the Rust encoder (L3) produces real streams"]
 fn rust_encode_matches_c_reference() {

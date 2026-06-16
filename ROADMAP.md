@@ -20,13 +20,16 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 - [x] Empty-stream flush anchor (`[0,0,0,0,0]`).
 - [ ] Confirmed byte-exact once `encode` produces real streams.
 
-## L1 — Literal-only encode + decoder
+## L1 — Decoder + encoder symbol coding
 
-- [ ] Probability model state (all prob arrays) + init to `PROB_INIT_VALUE`.
+- [x] Port `LzmaDec` (`decoder.rs`) — **verified** decoding real C streams across
+      the corpus (`rust_decode_matches_c_reference`). Validates the shared model:
+      range decode, literal/matched-literal, length, distance (SpecPos/align), rep
+      handling, state machine.
+- [ ] Encoder probability model state (all prob arrays) + init to `PROB_INIT_VALUE`.
 - [ ] Encoder main-loop skeleton; literal + matched-literal coding.
 - [ ] Length encoder + distance (pos-slot / align) coding.
-- [ ] Port `LzmaDec` (`decoder.rs`) for round-trips.
-- [ ] Round-trip: `decode_raw(encode(x)) == x` (Rust); cross-check vs C decoder.
+- [ ] Round-trip: `decode_raw(encode(x)) == x` (pure Rust, no C needed).
 
 ## L2 — BT4 match finder
 
@@ -59,5 +62,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 - 2026-06-15: Scaffold complete (props/state/price/rangecoder done & tested,
   edition 2024, zero deps). Starting the verification rig.
 - 2026-06-15: Differential rig live — vendored C builds via `cc`/MSVC, C
-  round-trips pass, `decoder_props` confirmed byte-exact vs C. Next: L1 (prob
-  models + literal/length/distance coding + decoder) to get first real streams.
+  round-trips pass, `decoder_props` confirmed byte-exact vs C.
+- 2026-06-15: Decoder (`decoder.rs`) ported and verified decoding real C streams
+  across the corpus. Shared probability model proven correct. Next: encoder
+  symbol coding + match finder (L2) + optimal parser (L3).
