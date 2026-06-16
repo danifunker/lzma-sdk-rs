@@ -22,27 +22,33 @@ This is bit-exactness-first work: a "working" encoder that produces valid LZMA i
 ## Commands
 
 ```sh
-cargo build                                    # build the library
-cargo test                                     # unit tests + always-on integration tests
+cargo build                                    # build the library (pure Rust)
+cargo test                                     # pure-Rust: round-trips, props, unit tests
 cargo test props                               # run one module's tests (substring filter)
-cargo test --lib                               # unit tests only
-cargo test --features decode --test differential -- --ignored  # byte-exact vs C + decoder round-trip (needs gold vectors)
-cargo clippy --all-targets                     # lint
+cargo test --features "cref decode"            # differential vs the compiled C oracle
+cargo clippy --all-targets --features "cref decode" -- -D warnings   # lint as CI does
 cargo fmt                                       # format
 cargo doc --open                               # render the porting notes in module docs
 ```
 
-`encode` is byte-exact with `LzmaEnc_MemEncode`; `cargo test --features cref`
-runs the live differential check (`rust_encode_matches_c_reference`) against the
-compiled C across the corpus.
+`encode` is byte-exact with `LzmaEnc_MemEncode`; the `cref` feature compiles the
+vendored C oracle and `rust_encode_matches_c_reference` /
+`rust_encode_matches_c_on_real_data` assert byte parity. CI (`.github/workflows/`)
+runs `cargo test --features "cref decode"` on Linux/Windows/macOS plus a lint job;
+`publish-crates-io.yml` is a tag-dispatched release with a version/slim-tarball
+preflight. The published crate excludes `build.rs` + `cref/`, so it ships as pure
+Rust (zero dependencies).
 
 ## Source of truth: the vendored C SDK
 
-The port is mechanical transcription from the vendored SDK at
-**`../mame/3rdparty/lzma/C/`** (i.e. `C:\Temp\mistercore\mame\3rdparty\lzma\C\`).
-When porting or debugging a divergence, **read the C** — do not reconstruct logic
-from memory. Module doc-comments cite specific `LzmaEnc.c` / `LzFind.c` line
-numbers; keep those citations accurate when you touch the code.
+The differential oracle is the **public-domain 7-zip LZMA SDK 23.01** C, vendored
+in-repo at **`cref/vendor/lzma/`** (the subset needed for single-threaded encode +
+decode); `build.rs` compiles it under the `cref` feature. (`LZMA_SDK_C_DIR`
+overrides the path, e.g. to point at an external `mame/3rdparty/lzma/C/` checkout,
+which is where the port was originally transcribed from.) When porting or
+debugging a divergence, **read the C** — do not reconstruct logic from memory.
+Module doc-comments cite specific `LzmaEnc.c` / `LzFind.c` line numbers; keep those
+citations accurate when you touch the code.
 
 Files in scope (single-threaded encode + decode-for-tests):
 

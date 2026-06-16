@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to
+follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+The version number encodes the targeted upstream release: `0.2301.0` is bit-exact
+with the 7-zip LZMA SDK **23.01**, and the patch component counts this crate's own
+fixes against that target.
+
+## [Unreleased]
+
+## [0.2301.0]
+
+First release. A pure-Rust, zero-runtime-dependency port of the single-threaded
+7-zip LZMA SDK 23.01 encoder whose output is **byte-identical to
+`LzmaEnc_MemEncode`**, enforced by differential testing against the vendored C on
+every path.
+
+### Encoder (byte-identical to `LzmaEnc_MemEncode`)
+
+- Raw LZMA stream output: no 13-byte `.lzma` header, no end marker (the form CHD
+  uses, `writeEndMark = 0`).
+- `LzmaProps` normalization (`LzmaEncProps_Init` / `_Normalize`) and the
+  aligned-dictionary decoder properties (`LzmaEnc_WriteProperties`), including the
+  level-8 / `chd_for_hunk` configuration MAME's CHD codec uses.
+- Range coder (bit / direct / bit-tree / reverse-tree, 5-shift flush).
+- BT4 binary-tree match finder with the 2/3/4-byte CRC hash, verified to produce
+  match lists identical to C's `Bt4_MatchFinder_GetMatches`.
+- The `GetOptimum` optimal parser — price tables with the exact rebuild cadence,
+  the full DP (literal / short-rep / lit:rep0 / rep / rep:lit:rep0 / match /
+  match:lit:rep0), `Backward` backtrace, and strict `<` tie-breaks.
+
+### Decoder
+
+- A clean `LzmaDec` port (behind the `decode` feature) used for round-trip
+  self-tests, verified against real C-encoded streams.
+
+### Testing
+
+- `cref` differential feature: `build.rs` compiles the vendored public-domain
+  LZMA SDK C and the suite asserts byte-for-byte parity across a broad synthetic
+  corpus and real files chunked at CHD hunk sizes (4096 / 19584 / 65536).

@@ -1,17 +1,26 @@
 [package]
 name = "lzma-sdk-rs"
-version = "0.1.0"
+# Version scheme (shared with the sibling bit-exact ports): 0.<sdk-digits>.<patch>.
+# The minor encodes the upstream 7-zip LZMA SDK release this crate is bit-exact
+# with (23.01 -> 2301); the patch counts our own fixes against that target
+# (0.2301.1, 0.2301.2, ...). The leading 0 marks the public API as still
+# unstable. Retargeting a new SDK bumps the minor. Keep in sync with the git tag
+# (v0.2301.0).
+version = "0.2301.0"
 edition = "2024"
 rust-version = "1.85"
 license = "BSD-3-Clause"
 description = "Bit-exact pure-Rust port of the 7-zip LZMA SDK 23.01 encoder (byte-identical to LzmaEnc_MemEncode)."
+repository = "https://github.com/danifunker/lzma-sdk-rs"
+documentation = "https://docs.rs/lzma-sdk-rs"
 keywords = ["lzma", "compression", "7zip", "chd", "encoder"]
 categories = ["compression"]
 readme = "README.md"
-
-# NOTE: `lzma-sdk-rs` is a working name. Verify availability on crates.io before
-# publishing. `lzma-rs`, `xz2`, and `lzma-sys` are taken and wrap liblzma/xz, a
-# *different* encoder that produces different bytes than this port targets.
+# The published crate is a pure-Rust, dependency-free library plus its proof
+# (src, tests, README/ROADMAP/LICENSE). Drop the AI dev guide, the CI config, and
+# the entire `cref/` differential rig — the vendored C oracle, the FFI shim, and
+# build.rs — none of which a consumer needs.
+exclude = ["/.github", "/CLAUDE.md", "/cref", "/build.rs"]
 
 [features]
 default = []
@@ -20,13 +29,19 @@ default = []
 decode = []
 # Dev/test only: compile the vendored 7-zip C SDK via build.rs and expose it over
 # FFI so tests can diff the Rust output against `LzmaEnc_MemEncode` byte-for-byte.
-# Requires a C compiler and the vendored source (see build.rs / LZMA_SDK_C_DIR).
+# Requires a C compiler. Not usable from the published crate (build.rs + cref/ are
+# excluded); run it from a repo checkout: `cargo test --features "cref decode"`.
 cref = []
 
 [lib]
 name = "lzma_sdk_rs"
 
-[dev-dependencies]
-
 [build-dependencies]
+# Only used by build.rs under the `cref` feature (a repo checkout); the published
+# crate excludes build.rs, so consumers pull in nothing.
 cc = "1.2.64"
+
+[profile.dev]
+# The differential tests push real files and the full corpus through both the
+# Rust and C encoders; opt-level 1 keeps debug test runs brisk.
+opt-level = 1
