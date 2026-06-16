@@ -1,0 +1,10 @@
+# Rust build artifacts
+/target
+
+# Cargo.lock is omitted: this crate is a library.
+Cargo.lock
+
+# Local C gold-vector generator build output (the vendored SDK is not in this repo)
+/tools/target
+*.o
+*.obj

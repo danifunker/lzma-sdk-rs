@@ -1,0 +1,63 @@
+# ROADMAP
+
+Build-out progress for the byte-exact LZMA SDK 23.01 encoder port. See
+[`CLAUDE.md`](CLAUDE.md) for architecture and bit-exactness hazards.
+
+Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
+
+## Verification rig (the enabler)
+
+- [x] `cref` feature: `build.rs` + `cc` compiles the vendored C (`Z7_ST`) and a
+      shim exposing `encode`/`props`/`decode` over FFI (MSVC, VS 2026).
+- [x] C-only round-trip sanity test (proves the rig compiles & links on this box).
+- [x] `decoder_props` verified == C `LzmaEnc_WriteProperties` (all hunk sizes).
+- [~] `differential` test: Rust `encode` == C `LzmaEnc_MemEncode` — harness ready
+      (`rust_encode_matches_c_reference`), `#[ignore]` until the encoder lands.
+
+## L0 — Range coder *(ported, pending end-to-end proof)*
+
+- [x] `RangeEncoder`: encode_bit / direct / tree / reverse-tree, 5× flush.
+- [x] Empty-stream flush anchor (`[0,0,0,0,0]`).
+- [ ] Confirmed byte-exact once `encode` produces real streams.
+
+## L1 — Literal-only encode + decoder
+
+- [ ] Probability model state (all prob arrays) + init to `PROB_INIT_VALUE`.
+- [ ] Encoder main-loop skeleton; literal + matched-literal coding.
+- [ ] Length encoder + distance (pos-slot / align) coding.
+- [ ] Port `LzmaDec` (`decoder.rs`) for round-trips.
+- [ ] Round-trip: `decode_raw(encode(x)) == x` (Rust); cross-check vs C decoder.
+
+## L2 — BT4 match finder
+
+- [ ] Window / cyclic buffer + `ReadBlock` (init order: HighHash→LowHash→4→Read).
+- [ ] 2/3/4-byte CRC rolling hash (`hash.rs`).
+- [ ] BT4 `GetMatches` (cutValue=48; equal-length → smallest distance).
+- [ ] `Skip`; match-list fixtures vs C (optional shim).
+
+## L3 — Optimal parser
+
+- [ ] Price models: literal, length, distance, align; periodic table rebuilds.
+- [ ] `GetOptimum` DP + `opt[]` backtrace (strict `<` tie-breaks).
+- [ ] First end-to-end byte-exact streams on small inputs.
+
+## L4 — Full corpus byte-exact
+
+- [ ] Byte-exact across corpus: zeros, text, executable, random, real CHD hunks.
+- [ ] All CHD hunk sizes (4096, 19584, 65536, …).
+- [ ] Decoder round-trips the whole corpus.
+
+## L5 — Polish & publish
+
+- [ ] Remove `#![allow(dead_code)]`; docs pass; `cargo doc` clean.
+- [ ] Confirm crate-name availability; fill `repository`/metadata; tag release.
+
+---
+
+## Session log
+
+- 2026-06-15: Scaffold complete (props/state/price/rangecoder done & tested,
+  edition 2024, zero deps). Starting the verification rig.
+- 2026-06-15: Differential rig live — vendored C builds via `cc`/MSVC, C
+  round-trips pass, `decoder_props` confirmed byte-exact vs C. Next: L1 (prob
+  models + literal/length/distance coding + decoder) to get first real streams.

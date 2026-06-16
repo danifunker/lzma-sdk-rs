@@ -1,0 +1,131 @@
+//! Differential tests against the vendored C SDK, built by `build.rs` under the
+//! `cref` feature. Run with:
+//!
+//! ```text
+//! cargo test --features cref
+//! cargo test --features cref -- --ignored   # also the not-yet-passing encode diff
+//! ```
+//!
+//! The whole file compiles to nothing without the feature.
+#![cfg(feature = "cref")]
+
+use std::os::raw::{c_int, c_uint};
+
+use lzma_sdk_rs::{LzmaProps, decoder_props, encode};
+
+unsafe extern "C" {
+    fn lzma_sdk_rs_cref_encode(
+        src: *const u8,
+        src_len: usize,
+        dst: *mut u8,
+        dst_len: *mut usize,
+        level: c_int,
+        reduce_size: c_uint,
+    ) -> c_int;
+    fn lzma_sdk_rs_cref_props(props5: *mut u8, level: c_int, reduce_size: c_uint) -> c_int;
+    fn lzma_sdk_rs_cref_decode(
+        src: *const u8,
+        src_len: usize,
+        dst: *mut u8,
+        out_len: usize,
+        props5: *const u8,
+    ) -> c_int;
+}
+
+/// C `LzmaEnc_MemEncode` for `input` at the given level / reduce size.
+fn c_encode(input: &[u8], level: i32, reduce: u32) -> Vec<u8> {
+    let mut dst = vec![0u8; input.len() + input.len() / 2 + 4096];
+    let mut dst_len = dst.len();
+    let res = unsafe {
+        lzma_sdk_rs_cref_encode(
+            input.as_ptr(),
+            input.len(),
+            dst.as_mut_ptr(),
+            &mut dst_len,
+            level,
+            reduce,
+        )
+    };
+    assert_eq!(res, 0, "C encode returned SRes {res}");
+    dst.truncate(dst_len);
+    dst
+}
+
+/// C `LzmaEnc_WriteProperties` (the 5 decoder property bytes).
+fn c_props(level: i32, reduce: u32) -> [u8; 5] {
+    let mut p = [0u8; 5];
+    let res = unsafe { lzma_sdk_rs_cref_props(p.as_mut_ptr(), level, reduce) };
+    assert_eq!(res, 0, "C props returned SRes {res}");
+    p
+}
+
+/// C `LzmaDecode` of a raw stream into exactly `out_len` bytes.
+fn c_decode(stream: &[u8], out_len: usize, props: &[u8; 5]) -> Vec<u8> {
+    let mut dst = vec![0u8; out_len];
+    let res = unsafe {
+        lzma_sdk_rs_cref_decode(
+            stream.as_ptr(),
+            stream.len(),
+            dst.as_mut_ptr(),
+            out_len,
+            props.as_ptr(),
+        )
+    };
+    assert_eq!(res, 0, "C decode returned SRes {res}");
+    dst
+}
+
+/// A representative corpus, mirroring the hazards the encoder must handle.
+fn corpus() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("empty", Vec::new()),
+        ("zeros_4k", vec![0u8; 4096]),
+        (
+            "text",
+            b"the quick brown fox jumps over the lazy dog. "
+                .repeat(64)
+                .to_vec(),
+        ),
+        (
+            "semi_random",
+            (0..3000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect(),
+        ),
+        ("counter", (0..5000u32).map(|i| i as u8).collect()),
+    ]
+}
+
+#[test]
+fn c_reference_round_trips() {
+    // Proves the rig compiles, links, and runs: C encode -> C decode == input.
+    for (name, input) in corpus() {
+        let reduce = (input.len() as u32).max(1);
+        let stream = c_encode(&input, 8, reduce);
+        assert_eq!(stream.first(), Some(&0u8), "[{name}] LZMA stream starts with 0x00");
+        let props = c_props(8, reduce);
+        let decoded = c_decode(&stream, input.len(), &props);
+        assert_eq!(decoded, input, "[{name}] C round-trip mismatch");
+    }
+}
+
+#[test]
+fn decoder_props_match_c_reference() {
+    // Independently confirms our decoder_props (including the aligned-dictionary
+    // subtlety) against the real LzmaEnc_WriteProperties.
+    for &hunk in &[4096u32, 19584, 65536, 100, 1 << 20, 1 << 21, 1 << 27] {
+        let rust = decoder_props(&LzmaProps::chd_for_hunk(hunk));
+        let c = c_props(8, hunk);
+        assert_eq!(rust, c, "decoder_props mismatch at hunk {hunk}");
+    }
+}
+
+#[test]
+#[ignore = "enable once the Rust encoder (L3) produces real streams"]
+fn rust_encode_matches_c_reference() {
+    for (name, input) in corpus() {
+        let reduce = (input.len() as u32).max(1);
+        let props = LzmaProps::for_level(8, reduce);
+        let rust = encode(&input, &props);
+        let c = c_encode(&input, 8, reduce);
+        assert_eq!(rust, c, "[{name}] Rust encode differs from C ({} bytes in)", input.len());
+    }
+}

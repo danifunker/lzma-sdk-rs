@@ -1,0 +1,32 @@
+[package]
+name = "lzma-sdk-rs"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "BSD-3-Clause"
+description = "Bit-exact pure-Rust port of the 7-zip LZMA SDK 23.01 encoder (byte-identical to LzmaEnc_MemEncode)."
+keywords = ["lzma", "compression", "7zip", "chd", "encoder"]
+categories = ["compression"]
+readme = "README.md"
+
+# NOTE: `lzma-sdk-rs` is a working name. Verify availability on crates.io before
+# publishing. `lzma-rs`, `xz2`, and `lzma-sys` are taken and wrap liblzma/xz, a
+# *different* encoder that produces different bytes than this port targets.
+
+[features]
+default = []
+# Exposes `decode_raw` to external consumers. The decoder is always compiled in
+# test builds for round-trip self-tests regardless of this feature.
+decode = []
+# Dev/test only: compile the vendored 7-zip C SDK via build.rs and expose it over
+# FFI so tests can diff the Rust output against `LzmaEnc_MemEncode` byte-for-byte.
+# Requires a C compiler and the vendored source (see build.rs / LZMA_SDK_C_DIR).
+cref = []
+
+[lib]
+name = "lzma_sdk_rs"
+
+[dev-dependencies]
+
+[build-dependencies]
+cc = "1.2.64"
