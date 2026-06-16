@@ -1,22 +1,27 @@
-//! Top-level encoder. The symbol-coding layer (literal / matched-literal /
-//! length / distance / rep) mirrors the verified [`crate::decoder`] exactly — each
-//! encoder is the inverse of a decode path, so a round-trip is the proof.
+//! Top-level encoder: the optimal parser driving the verified symbol layer.
 //!
-//! **STATUS: symbol layer done, driven by a greedy parser (L1b).** The greedy
-//! parse produces *valid* (not yet byte-exact) streams: it exercises every symbol
-//! encoder and is verified by round-tripping through both the Rust and C decoders.
-//! Byte-exactness against `LzmaEnc_MemEncode` arrives with the BT4 match finder
-//! (L2) and the optimal parser (L3), which replace the parser without touching
-//! this symbol layer.
+//! A port of `LzmaEnc_CodeOneBlock` (`LzmaEnc.c:2400`) plus `GetOptimum`
+//! (via [`crate::optimum`]). The symbol-coding methods (literal / matched-literal
+//! / length / distance / rep) are unchanged from the round-trip-verified layer;
+//! the optimal parser replaces the earlier greedy parse to achieve byte-exact
+//! output against `LzmaEnc_MemEncode`.
 
-use std::collections::HashMap;
+// The DP mirrors the C's explicit index loops, where indices double as values
+// (e.g. a rep index is also the encoded rep distance).
+#![allow(clippy::needless_range_loop)]
 
+use crate::matchfinder::{Match, MatchFinder};
+use crate::optimum::{
+    self, len_price_update, lit_get_price, lit_matched_get_price, len_to_pos_state, Optimal, Prices,
+    INFINITY_PRICE, MARK_LIT, NUM_OPTS, REP_LEN_COUNT,
+};
+use crate::price::ProbPrices;
 use crate::props::LzmaProps;
 use crate::rangecoder::RangeEncoder;
 use crate::state::{
-    END_POS_MODEL_INDEX, LITERAL_NEXT_STATES, MATCH_LEN_MAX, MATCH_LEN_MIN, MATCH_NEXT_STATES,
-    NUM_ALIGN_BITS, NUM_FULL_DISTANCES, NUM_LEN_TO_POS_STATES, NUM_POS_SLOT_BITS, NUM_STATES,
-    PROB_INIT_VALUE, REP_NEXT_STATES, SHORT_REP_NEXT_STATES, START_POS_MODEL_INDEX,
+    LITERAL_NEXT_STATES, MATCH_LEN_MAX, MATCH_LEN_MIN, MATCH_NEXT_STATES, NUM_ALIGN_BITS,
+    NUM_FULL_DISTANCES, NUM_POS_SLOT_BITS, NUM_STATES, PROB_INIT_VALUE, REP_NEXT_STATES,
+    SHORT_REP_NEXT_STATES, START_POS_MODEL_INDEX, END_POS_MODEL_INDEX,
 };
 
 const NUM_LIT_STATES: u32 = 7;
@@ -24,16 +29,25 @@ const NUM_POS_STATES_MAX: usize = 16;
 const POS_SLOT_TABLE_LEN: usize = 1 << NUM_POS_SLOT_BITS;
 const ALIGN_TABLE_LEN: usize = 1 << NUM_ALIGN_BITS;
 const ALIGN_MASK: u32 = (1 << NUM_ALIGN_BITS) - 1;
-const LEN_LOW_TABLE_LEN: usize = 8;
-const LEN_HIGH_TABLE_LEN: usize = 256;
+const NUM_REPS: usize = 4;
 
-/// Length-coder probabilities (mirrors the decoder's `LenProbs`).
-struct LenEnc {
-    choice: u16,
-    choice2: u16,
-    low: [[u16; LEN_LOW_TABLE_LEN]; NUM_POS_STATES_MAX],
-    mid: [[u16; LEN_LOW_TABLE_LEN]; NUM_POS_STATES_MAX],
-    high: [u16; LEN_HIGH_TABLE_LEN],
+const STATE_LIT_AFTER_MATCH: u32 = 4;
+const STATE_LIT_AFTER_REP: u32 = 5;
+const STATE_MATCH_AFTER_LIT: u32 = 7;
+const STATE_REP_AFTER_LIT: u32 = 8;
+
+#[inline]
+fn is_lit_state(s: u32) -> bool {
+    s < NUM_LIT_STATES
+}
+
+/// Length-coder probability model (`CLenEnc`).
+pub struct LenEnc {
+    pub choice: u16,
+    pub choice2: u16,
+    pub low: [[u16; 8]; NUM_POS_STATES_MAX],
+    pub mid: [[u16; 8]; NUM_POS_STATES_MAX],
+    pub high: [u16; 256],
 }
 
 impl LenEnc {
@@ -41,14 +55,12 @@ impl LenEnc {
         LenEnc {
             choice: PROB_INIT_VALUE,
             choice2: PROB_INIT_VALUE,
-            low: [[PROB_INIT_VALUE; LEN_LOW_TABLE_LEN]; NUM_POS_STATES_MAX],
-            mid: [[PROB_INIT_VALUE; LEN_LOW_TABLE_LEN]; NUM_POS_STATES_MAX],
-            high: [PROB_INIT_VALUE; LEN_HIGH_TABLE_LEN],
+            low: [[PROB_INIT_VALUE; 8]; NUM_POS_STATES_MAX],
+            mid: [[PROB_INIT_VALUE; 8]; NUM_POS_STATES_MAX],
+            high: [PROB_INIT_VALUE; 256],
         }
     }
 
-    /// Encode a length symbol (0..=271, i.e. actual length minus `MATCH_LEN_MIN`)
-    /// at `pos_state`. Inverse of `decoder::decode_len`.
     fn encode(&mut self, rc: &mut RangeEncoder, sym: u32, pos_state: usize) {
         if sym < 8 {
             rc.encode_bit(&mut self.choice, 0);
@@ -66,20 +78,20 @@ impl LenEnc {
     }
 }
 
-/// Encoder probability models (same logical layout as the decoder's `Probs`).
-struct EncProbs {
-    is_match: [[u16; NUM_POS_STATES_MAX]; NUM_STATES],
-    is_rep: [u16; NUM_STATES],
-    is_rep_g0: [u16; NUM_STATES],
-    is_rep_g1: [u16; NUM_STATES],
-    is_rep_g2: [u16; NUM_STATES],
-    is_rep0_long: [[u16; NUM_POS_STATES_MAX]; NUM_STATES],
-    pos_slot: [[u16; POS_SLOT_TABLE_LEN]; NUM_LEN_TO_POS_STATES as usize],
-    spec_pos: [u16; NUM_FULL_DISTANCES as usize],
-    align: [u16; ALIGN_TABLE_LEN],
-    len: LenEnc,
-    rep_len: LenEnc,
-    literal: Vec<u16>,
+/// Encoder probability models.
+pub struct EncProbs {
+    pub is_match: [[u16; NUM_POS_STATES_MAX]; NUM_STATES],
+    pub is_rep: [u16; NUM_STATES],
+    pub is_rep_g0: [u16; NUM_STATES],
+    pub is_rep_g1: [u16; NUM_STATES],
+    pub is_rep_g2: [u16; NUM_STATES],
+    pub is_rep0_long: [[u16; NUM_POS_STATES_MAX]; NUM_STATES],
+    pub pos_slot: [[u16; POS_SLOT_TABLE_LEN]; 4],
+    pub spec_pos: [u16; NUM_FULL_DISTANCES as usize],
+    pub align: [u16; ALIGN_TABLE_LEN],
+    pub len: LenEnc,
+    pub rep_len: LenEnc,
+    pub literal: Vec<u16>,
 }
 
 impl EncProbs {
@@ -91,7 +103,7 @@ impl EncProbs {
             is_rep_g1: [PROB_INIT_VALUE; NUM_STATES],
             is_rep_g2: [PROB_INIT_VALUE; NUM_STATES],
             is_rep0_long: [[PROB_INIT_VALUE; NUM_POS_STATES_MAX]; NUM_STATES],
-            pos_slot: [[PROB_INIT_VALUE; POS_SLOT_TABLE_LEN]; NUM_LEN_TO_POS_STATES as usize],
+            pos_slot: [[PROB_INIT_VALUE; POS_SLOT_TABLE_LEN]; 4],
             spec_pos: [PROB_INIT_VALUE; NUM_FULL_DISTANCES as usize],
             align: [PROB_INIT_VALUE; ALIGN_TABLE_LEN],
             len: LenEnc::new(),
@@ -101,70 +113,121 @@ impl EncProbs {
     }
 }
 
-/// Map a 0-based distance to its 6-bit pos-slot (the `g_FastPos` lookup, computed
-/// directly).
-fn get_pos_slot(dist: u32) -> u32 {
-    if dist < START_POS_MODEL_INDEX {
-        return dist;
+// ---- pure-price helpers (free fns to keep borrows simple) ----
+
+#[inline]
+fn price_short_rep(pr: &EncProbs, pp: &ProbPrices, state: usize, ps: usize) -> u32 {
+    pp.price_0(pr.is_rep_g0[state]) + pp.price_0(pr.is_rep0_long[state][ps])
+}
+
+#[inline]
+fn price_rep_0(pr: &EncProbs, pp: &ProbPrices, state: usize, ps: usize) -> u32 {
+    pp.price_1(pr.is_match[state][ps])
+        + pp.price_1(pr.is_rep0_long[state][ps])
+        + pp.price_1(pr.is_rep[state])
+        + pp.price_0(pr.is_rep_g0[state])
+}
+
+#[inline]
+fn price_pure_rep(pr: &EncProbs, pp: &ProbPrices, rep_index: usize, state: usize, ps: usize) -> u32 {
+    let prob = pr.is_rep_g0[state];
+    if rep_index == 0 {
+        pp.price_0(prob) + pp.price_1(pr.is_rep0_long[state][ps])
+    } else {
+        let mut price = pp.price_1(prob);
+        let prob = pr.is_rep_g1[state];
+        if rep_index == 1 {
+            price += pp.price_0(prob);
+        } else {
+            price += pp.price_1(prob);
+            price += pp.price(pr.is_rep_g2[state], (rep_index - 2) as u32);
+        }
+        price
     }
-    let n = 31 - dist.leading_zeros();
-    (n << 1) | ((dist >> (n - 1)) & 1)
 }
 
-/// What the parser decided to emit at a position.
-enum Op {
-    Literal,
-    /// New match: 1-based back-distance and actual length (>= 2).
-    Match { dist: u32, len: u32 },
-    /// Rep match: which of the 4 recent distances, and length (>= 2).
-    Rep { idx: usize, len: u32 },
-}
-
-struct Encoder {
+struct Encoder<'a> {
     rc: RangeEncoder,
     probs: EncProbs,
+    prices: Prices,
+    mf: MatchFinder<'a>,
+    input: &'a [u8],
+    opt: Vec<Optimal>,
+    matches: Vec<u32>,
+    mf_buf: Vec<Match>,
     state: u32,
-    reps: [u32; 4], // 1-based distances
+    reps: [u32; 4],
     lc: u32,
     lp_mask: u32,
     pb_mask: u32,
+    pb: u32,
+    num_fast_bytes: u32,
+    additional_offset: u32,
+    num_avail: u32,
+    longest_match_len: u32,
+    num_pairs: u32,
+    back_res: u32,
+    opt_cur: usize,
+    opt_end: usize,
 }
 
-impl Encoder {
-    fn new(props: &LzmaProps) -> Self {
+impl<'a> Encoder<'a> {
+    fn new(input: &'a [u8], props: &LzmaProps) -> Self {
+        let dist_table_size = {
+            let mut i = (END_POS_MODEL_INDEX / 2) as usize;
+            while i < 32 {
+                if props.dict_size <= (1u32 << i) {
+                    break;
+                }
+                i += 1;
+            }
+            (i * 2) as u32
+        };
         Encoder {
             rc: RangeEncoder::new(),
             probs: EncProbs::new(props.lc as u32, props.lp as u32),
+            prices: Prices::new(dist_table_size, props.fb),
+            mf: MatchFinder::new(input, props),
+            input,
+            opt: vec![Optimal::default(); NUM_OPTS],
+            matches: Vec::with_capacity(MATCH_LEN_MAX as usize * 2 + 2),
+            mf_buf: Vec::with_capacity(MATCH_LEN_MAX as usize),
             state: 0,
             reps: [1, 1, 1, 1],
             lc: props.lc as u32,
             lp_mask: (1u32 << props.lp) - 1,
             pb_mask: (1u32 << props.pb) - 1,
+            pb: props.pb as u32,
+            num_fast_bytes: props.fb,
+            additional_offset: 0,
+            num_avail: 0,
+            longest_match_len: 0,
+            num_pairs: 0,
+            back_res: 0,
+            opt_cur: 0,
+            opt_end: 0,
         }
     }
 
     #[inline]
-    fn pos_state(&self, pos: usize) -> usize {
-        (pos as u32 & self.pb_mask) as usize
+    fn lit_base(&self, pos: u32, prev: u32) -> usize {
+        let lit_state = (((pos & self.lp_mask) << self.lc) + (prev >> (8 - self.lc))) as usize;
+        0x300 * lit_state
     }
 
-    /// Encode one literal at `pos`. Normal coding in literal states, matched coding
-    /// (against the byte `rep0` back) otherwise.
-    fn encode_literal(&mut self, input: &[u8], pos: usize) {
-        let ps = self.pos_state(pos);
+    // ---- symbol encoders (verified layer) ----
+
+    fn encode_literal(&mut self, pos: usize) {
+        let ps = (pos as u32 & self.pb_mask) as usize;
         self.rc.encode_bit(&mut self.probs.is_match[self.state as usize][ps], 0);
-
-        let byte = u32::from(input[pos]);
-        let prev = if pos == 0 { 0u32 } else { u32::from(input[pos - 1]) };
-        let lit_state = (((pos as u32 & self.lp_mask) << self.lc) + (prev >> (8 - self.lc))) as usize;
-        let base = 0x300 * lit_state;
+        let byte = u32::from(self.input[pos]);
+        let prev = if pos == 0 { 0 } else { u32::from(self.input[pos - 1]) };
+        let base = self.lit_base(pos as u32, prev);
         let table = &mut self.probs.literal[base..base + 0x300];
-
         if self.state < NUM_LIT_STATES {
             self.rc.encode_tree(table, 8, byte);
         } else {
-            // matched literal — mirrors LitEnc_EncodeMatched (LzmaEnc.c:806).
-            let match_byte = u32::from(input[pos - self.reps[0] as usize]);
+            let match_byte = u32::from(self.input[pos - self.reps[0] as usize]);
             let mut offs = 0x100u32;
             let mut sym = byte | 0x100;
             let mut mb = match_byte;
@@ -180,29 +243,21 @@ impl Encoder {
                 }
             }
         }
-
         self.state = u32::from(LITERAL_NEXT_STATES[self.state as usize]);
     }
 
-    /// Encode a distance for a new match (`len_symbol` = length - MATCH_LEN_MIN,
-    /// `dist0` = 0-based back-distance). Inverse of the decoder's distance decode.
-    fn encode_distance(&mut self, len_symbol: u32, dist0: u32) {
-        let len_to_pos = len_symbol.min(NUM_LEN_TO_POS_STATES - 1) as usize;
-        let pos_slot = get_pos_slot(dist0);
+    fn encode_distance(&mut self, len: u32, dist0: u32) {
+        let len_to_pos = len_to_pos_state(len);
+        let pos_slot = optimum::get_pos_slot(dist0);
         self.rc
             .encode_tree(&mut self.probs.pos_slot[len_to_pos], NUM_POS_SLOT_BITS, pos_slot);
-
         if pos_slot >= START_POS_MODEL_INDEX {
             let num_direct = (pos_slot >> 1) - 1;
             let base = (2 | (pos_slot & 1)) << num_direct;
             let footer = dist0 - base;
             if pos_slot < END_POS_MODEL_INDEX {
-                // reverse bit-tree over spec_pos with the shared base offset.
-                self.rc.encode_tree_reverse(
-                    &mut self.probs.spec_pos[base as usize..],
-                    num_direct,
-                    footer,
-                );
+                self.rc
+                    .encode_tree_reverse(&mut self.probs.spec_pos[base as usize..], num_direct, footer);
             } else {
                 self.rc
                     .encode_direct_bits(footer >> NUM_ALIGN_BITS, num_direct - NUM_ALIGN_BITS);
@@ -212,33 +267,28 @@ impl Encoder {
         }
     }
 
-    /// Encode a new (non-rep) match of 1-based back-distance `dist` and length `len`.
-    fn encode_match(&mut self, pos: usize, dist: u32, len: u32) {
-        let ps = self.pos_state(pos);
+    fn encode_match(&mut self, pos: usize, dist1: u32, len: u32) {
+        let ps = (pos as u32 & self.pb_mask) as usize;
         self.rc.encode_bit(&mut self.probs.is_match[self.state as usize][ps], 1);
         self.rc.encode_bit(&mut self.probs.is_rep[self.state as usize], 0);
-
         let len_symbol = len - MATCH_LEN_MIN;
         self.probs.len.encode(&mut self.rc, len_symbol, ps);
-        self.encode_distance(len_symbol, dist - 1);
-
+        self.encode_distance(len, dist1 - 1);
         self.reps[3] = self.reps[2];
         self.reps[2] = self.reps[1];
         self.reps[1] = self.reps[0];
-        self.reps[0] = dist;
+        self.reps[0] = dist1;
         self.state = u32::from(MATCH_NEXT_STATES[self.state as usize]);
     }
 
-    /// Encode a rep match (`idx` in 0..4) of length `len` (>= 2).
     fn encode_rep(&mut self, pos: usize, idx: usize, len: u32) {
-        let ps = self.pos_state(pos);
+        let ps = (pos as u32 & self.pb_mask) as usize;
         let s = self.state as usize;
         self.rc.encode_bit(&mut self.probs.is_match[s][ps], 1);
         self.rc.encode_bit(&mut self.probs.is_rep[s], 1);
-
         if idx == 0 {
             self.rc.encode_bit(&mut self.probs.is_rep_g0[s], 0);
-            self.rc.encode_bit(&mut self.probs.is_rep0_long[s][ps], 1); // len > 1
+            self.rc.encode_bit(&mut self.probs.is_rep0_long[s][ps], 1);
         } else {
             self.rc.encode_bit(&mut self.probs.is_rep_g0[s], 1);
             let dist = self.reps[idx];
@@ -257,21 +307,13 @@ impl Encoder {
             self.reps[1] = self.reps[0];
             self.reps[0] = dist;
         }
-
         let len_symbol = len - MATCH_LEN_MIN;
         self.probs.rep_len.encode(&mut self.rc, len_symbol, ps);
         self.state = u32::from(REP_NEXT_STATES[self.state as usize]);
     }
 
-    /// Flush the range coder (5 shifts) and return the completed stream.
-    fn finish(self) -> Vec<u8> {
-        self.rc.finish()
-    }
-
-    /// Encode a short rep (single byte at `rep0`).
-    #[allow(dead_code)]
     fn encode_short_rep(&mut self, pos: usize) {
-        let ps = self.pos_state(pos);
+        let ps = (pos as u32 & self.pb_mask) as usize;
         let s = self.state as usize;
         self.rc.encode_bit(&mut self.probs.is_match[s][ps], 1);
         self.rc.encode_bit(&mut self.probs.is_rep[s], 1);
@@ -279,112 +321,101 @@ impl Encoder {
         self.rc.encode_bit(&mut self.probs.is_rep0_long[s][ps], 0);
         self.state = u32::from(SHORT_REP_NEXT_STATES[self.state as usize]);
     }
-}
 
-/// Length of the match at 1-based distance `dist` starting at `pos`, capped.
-fn match_len_at(input: &[u8], pos: usize, dist: usize, max_len: usize) -> usize {
-    let mut l = 0;
-    while l < max_len && pos + l < input.len() && input[pos + l] == input[pos - dist + l] {
-        l += 1;
+    // ---- match finder driver ----
+
+    /// `ReadMatchDistances`: fill `self.matches`, return the longest match length
+    /// (extended to the true length when it reaches `numFastBytes`).
+    fn read_match_distances(&mut self) -> u32 {
+        self.additional_offset += 1;
+        self.num_avail = self.mf.num_available();
+        let cur_idx = self.mf.pos_index();
+        self.mf.get_matches(&mut self.mf_buf);
+        self.matches.clear();
+        for m in &self.mf_buf {
+            self.matches.push(m.len);
+            self.matches.push(m.dist);
+        }
+        let num_pairs = self.matches.len() as u32;
+        self.num_pairs = num_pairs;
+        if num_pairs == 0 {
+            return 0;
+        }
+        let len = self.matches[num_pairs as usize - 2];
+        if len != self.num_fast_bytes {
+            return len;
+        }
+        let num_avail = self.num_avail.min(MATCH_LEN_MAX) as usize;
+        let back = self.matches[num_pairs as usize - 1] as usize + 1;
+        let mut p2 = len as usize;
+        while p2 != num_avail && self.input[cur_idx + p2] == self.input[cur_idx + p2 - back] {
+            p2 += 1;
+        }
+        p2 as u32
     }
-    l
-}
 
-/// A fast greedy parser (single hash candidate + rep check) used to exercise the
-/// symbol layer. **Not** byte-exact with C — that is the optimal parser's job.
-fn greedy_encode(input: &[u8], props: &LzmaProps) -> Vec<u8> {
-    let mut enc = Encoder::new(props);
-    let dict = props.dict_size as usize;
-    let mut last: HashMap<u32, usize> = HashMap::new();
-    let key = |s: &[u8]| u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
-
-    let mut pos = 0usize;
-    while pos < input.len() {
-        let max_len = (input.len() - pos).min(MATCH_LEN_MAX as usize);
-
-        // Best rep match (prefer reps: cheaper to code).
-        let mut best_len = 0usize;
-        let mut best_rep = usize::MAX;
-        if max_len >= MATCH_LEN_MIN as usize {
-            for (i, &r) in enc.reps.iter().enumerate() {
-                let d = r as usize;
-                if d <= pos {
-                    let l = match_len_at(input, pos, d, max_len);
-                    if l >= MATCH_LEN_MIN as usize && l > best_len {
-                        best_len = l;
-                        best_rep = i;
-                    }
-                }
-            }
-        }
-
-        // Fresh match via the hash candidate.
-        let mut new_dist = 0usize;
-        let mut new_len = 0usize;
-        if max_len >= 4 {
-            let k = key(&input[pos..]);
-            if let Some(&cand) = last.get(&k) {
-                let d = pos - cand;
-                if d >= 1 && d <= dict {
-                    let l = match_len_at(input, pos, d, max_len);
-                    if l >= MATCH_LEN_MIN as usize {
-                        new_len = l;
-                        new_dist = d;
-                    }
-                }
-            }
-        }
-
-        // Choose: a strictly longer fresh match beats the rep, else prefer rep.
-        let op = if best_rep != usize::MAX && best_len >= new_len {
-            Op::Rep { idx: best_rep, len: best_len as u32 }
-        } else if new_len >= MATCH_LEN_MIN as usize {
-            Op::Match { dist: new_dist as u32, len: new_len as u32 }
-        } else {
-            Op::Literal
-        };
-
-        let advance = match op {
-            Op::Literal => {
-                enc.encode_literal(input, pos);
-                1
-            }
-            Op::Match { dist, len } => {
-                enc.encode_match(pos, dist, len);
-                len as usize
-            }
-            Op::Rep { idx, len } => {
-                enc.encode_rep(pos, idx, len);
-                len as usize
-            }
-        };
-
-        // Record hash positions for everything we pass over.
-        let end = pos + advance;
-        while pos < end {
-            if input.len() - pos >= 4 {
-                last.insert(key(&input[pos..]), pos);
-            }
-            pos += 1;
+    fn move_pos(&mut self, num: u32) {
+        if num != 0 {
+            self.additional_offset += num;
+            self.mf.skip(num);
         }
     }
 
-    enc.finish()
+    /// `Backward`: trace the optimal path back into `opt[optCur..optEnd]`, return
+    /// the first op's length and set `back_res`.
+    fn backward(&mut self, mut cur: usize) -> u32 {
+        let mut wr = cur + 1;
+        self.opt_end = wr;
+        loop {
+            let mut dist = self.opt[cur].dist;
+            let mut len = self.opt[cur].len;
+            let extra = self.opt[cur].extra;
+            cur -= len as usize;
+            if extra != 0 {
+                wr -= 1;
+                self.opt[wr].len = len;
+                cur -= extra as usize;
+                len = extra;
+                if extra == 1 {
+                    self.opt[wr].dist = dist;
+                    dist = MARK_LIT;
+                } else {
+                    self.opt[wr].dist = 0;
+                    len -= 1;
+                    wr -= 1;
+                    self.opt[wr].dist = MARK_LIT;
+                    self.opt[wr].len = 1;
+                }
+            }
+            if cur == 0 {
+                self.back_res = dist;
+                self.opt_cur = wr;
+                return len;
+            }
+            wr -= 1;
+            self.opt[wr].dist = dist;
+            self.opt[wr].len = len;
+        }
+    }
+
+    fn finish(self) -> Vec<u8> {
+        self.rc.finish()
+    }
 }
 
-/// Encode `input` to a raw LZMA stream. See module docs for status.
+/// Encode `input` to a raw LZMA stream, byte-identical to `LzmaEnc_MemEncode`.
 pub fn encode(input: &[u8], props: &LzmaProps) -> Vec<u8> {
-    greedy_encode(input, props)
+    let enc = Encoder::new(input, props);
+    enc.run()
 }
+
+include!("optimum_dp.rs");
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::decoder::decode_raw;
 
-    /// The symbol layer is correct iff every stream it emits decodes back to the
-    /// input. Exercises literal, matched-literal, length, all distance slots, and
-    /// rep0-3 paths.
     fn roundtrip(input: &[u8]) {
         let props = LzmaProps::for_level(8, (input.len() as u32).max(1));
         let stream = encode(input, &props);
@@ -398,31 +429,21 @@ mod tests {
         roundtrip(b"");
         roundtrip(b"A");
         roundtrip(b"AB");
-        roundtrip(&[0u8; 1]);
-        roundtrip(&[0u8; 4096]); // long rep0 run
+        roundtrip(&[0u8; 4096]);
         roundtrip(&[0xFFu8; 1000]);
     }
 
     #[test]
     fn roundtrip_repetitive() {
         roundtrip(&b"the quick brown fox jumps over the lazy dog. ".repeat(64));
-        roundtrip(&b"abcabcabcabc".repeat(100)); // short period -> reps
+        roundtrip(&b"abcabcabcabc".repeat(100));
     }
 
     #[test]
-    fn roundtrip_far_distances() {
-        // Period 256 forces matches at distance >= 256 (pos_slot >= 14: direct
-        // bits + align tree).
+    fn roundtrip_far_and_random() {
         roundtrip(&(0..6000u32).map(|i| i as u8).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn roundtrip_semi_random() {
-        let data: Vec<u8> = (0..4000u32)
-            .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
-            .collect();
+        let data: Vec<u8> = (0..4000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
         roundtrip(&data);
-        // Mixed: random prefix then a repeat of it (long match across the middle).
         let mut mixed = data.clone();
         mixed.extend_from_slice(&data);
         roundtrip(&mixed);

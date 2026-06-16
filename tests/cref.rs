@@ -75,23 +75,55 @@ fn c_decode(stream: &[u8], out_len: usize, props: &[u8; 5]) -> Vec<u8> {
     dst
 }
 
-/// A representative corpus, mirroring the hazards the encoder must handle.
+/// Deterministic xorshift PRNG bytes.
+fn prng(n: usize, seed: u32) -> Vec<u8> {
+    let mut x = seed | 1;
+    (0..n)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x >> 24) as u8
+        })
+        .collect()
+}
+
+/// A broad corpus, mirroring the hazards the encoder must handle and the sizes
+/// CHD uses. Includes inputs large enough to trigger periodic price rebuilds.
 fn corpus() -> Vec<(&'static str, Vec<u8>)> {
-    vec![
+    let text = b"the quick brown fox jumps over the lazy dog. ";
+    let mut cases: Vec<(&'static str, Vec<u8>)> = vec![
         ("empty", Vec::new()),
+        ("one", vec![0x42]),
+        ("two", vec![0x42, 0x43]),
+        ("zeros_100", vec![0u8; 100]),
         ("zeros_4k", vec![0u8; 4096]),
-        (
-            "text",
-            b"the quick brown fox jumps over the lazy dog. "
-                .repeat(64)
-                .to_vec(),
-        ),
-        (
-            "semi_random",
-            (0..3000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect(),
-        ),
-        ("counter", (0..5000u32).map(|i| i as u8).collect()),
-    ]
+        ("zeros_65k", vec![0u8; 65536]),
+        ("ff_1000", vec![0xFFu8; 1000]),
+        ("text", text.repeat(64)),
+        ("text_big", text.repeat(2000)),
+        ("abc", b"abcabcabcabc".repeat(200)),
+        ("counter", (0..6000u32).map(|i| i as u8).collect()),
+        ("counter_big", (0..70000u32).map(|i| i as u8).collect()),
+        ("random_4k", prng(4096, 1)),
+        ("random_19584", prng(19584, 7)),
+        ("random_65k", prng(65536, 99)),
+    ];
+    // Random prefix then its repeat (a long match spanning the middle).
+    let r = prng(8000, 1234);
+    let mut mixed = r.clone();
+    mixed.extend_from_slice(&r);
+    cases.push(("mixed", mixed));
+    // Text with random noise injected, ~CHD hunk size.
+    let mut noisy = text.repeat(500);
+    let noise = prng(noisy.len(), 55);
+    for (i, b) in noisy.iter_mut().enumerate() {
+        if i % 37 == 0 {
+            *b = noise[i];
+        }
+    }
+    cases.push(("noisy_text", noisy));
+    cases
 }
 
 #[test]
@@ -147,7 +179,6 @@ fn c_decodes_rust_encode() {
 }
 
 #[test]
-#[ignore = "enable once the optimal parser (L3) lands; greedy parse is not byte-exact"]
 fn rust_encode_matches_c_reference() {
     for (name, input) in corpus() {
         let reduce = (input.len() as u32).max(1);

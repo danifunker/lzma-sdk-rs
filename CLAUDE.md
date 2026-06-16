@@ -32,9 +32,9 @@ cargo fmt                                       # format
 cargo doc --open                               # render the porting notes in module docs
 ```
 
-There is no end-to-end encode test yet because `encode` is a stub (`todo!`); it
-will panic if called. `cargo test` stays green by keeping the differential test
-`#[ignore]` and asserting only the implemented pieces.
+`encode` is byte-exact with `LzmaEnc_MemEncode`; `cargo test --features cref`
+runs the live differential check (`rust_encode_matches_c_reference`) against the
+compiled C across the corpus.
 
 ## Source of truth: the vendored C SDK
 
@@ -89,8 +89,13 @@ Module responsibilities:
 - **`rangecoder.rs`** — `RangeEncoder`: `encode_bit`, `encode_direct_bits`,
   bit-tree encoders, `finish` (5× shift-low). **Ported**; verified only by the
   empty-flush anchor so far — needs differential confirmation once `encode` lands.
-- **`matchfinder/`**, **`optimum.rs`**, **`encoder.rs`**, **`decoder.rs`** —
-  **stubs** (`todo!`). These are the remaining work (L2/L3/L1).
+- **`matchfinder/`** — BT4 finder. **Done + verified byte-exact** vs C's
+  `Bt4_MatchFinder_GetMatches`.
+- **`decoder.rs`** — `LzmaDec` port. **Done + verified** decoding real C streams.
+- **`optimum.rs`** / **`optimum_dp.rs`** — price tables + `GetOptimum` DP.
+  **Done.**
+- **`encoder.rs`** — `CodeOneBlock` loop + symbol layer. **Done — `encode` is
+  byte-exact** with `LzmaEnc_MemEncode` across the corpus.
 
 Public API (`src/lib.rs`, consumed by `chd-rs` — keep signatures stable):
 `encode(&[u8], &LzmaProps) -> Vec<u8>`, `decoder_props(&LzmaProps) -> [u8; 5]`,

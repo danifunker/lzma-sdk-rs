@@ -96,6 +96,13 @@ impl<'a> MatchFinder<'a> {
         self.input.len() as u32 - (self.pos - 1)
     }
 
+    /// Data index of the byte the next `get_matches`/`skip` will process
+    /// (`GetPointerToCurrentPos` as an offset).
+    #[inline]
+    pub fn pos_index(&self) -> usize {
+        (self.pos - 1) as usize
+    }
+
     #[inline]
     fn move_pos(&mut self) {
         self.cyclic_buffer_pos += 1;

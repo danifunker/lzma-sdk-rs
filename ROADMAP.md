@@ -14,11 +14,11 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 - [~] `differential` test: Rust `encode` == C `LzmaEnc_MemEncode` — harness ready
       (`rust_encode_matches_c_reference`), `#[ignore]` until the encoder lands.
 
-## L0 — Range coder *(ported, pending end-to-end proof)*
+## L0 — Range coder ✅
 
 - [x] `RangeEncoder`: encode_bit / direct / tree / reverse-tree, 5× flush.
 - [x] Empty-stream flush anchor (`[0,0,0,0,0]`).
-- [ ] Confirmed byte-exact once `encode` produces real streams.
+- [x] Confirmed byte-exact end-to-end (via L3's differential test).
 
 ## L1 — Decoder + encoder symbol coding
 
@@ -43,17 +43,22 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
       `Bt4_MatchFinder_GetMatches` across the corpus (via vtable shim,
       `matchfinder::cref_tests`).
 
-## L3 — Optimal parser
+## L3 — Optimal parser ✅
 
-- [ ] Price models: literal, length, distance, align; periodic table rebuilds.
-- [ ] `GetOptimum` DP + `opt[]` backtrace (strict `<` tie-breaks).
-- [ ] First end-to-end byte-exact streams on small inputs.
+- [x] Price models: literal, length, distance, align; periodic rebuilds on the
+      exact C cadence (`matchPriceCount >= 64`, `repLenEncCounter <= 0`).
+- [x] `GetOptimum` DP + `Backward` backtrace + `ReadMatchDistances` (strict `<`
+      tie-breaks; LIT:REP0 / REP:LIT:REP0 / MATCH:LIT:REP0 lookaheads).
+- [x] **Byte-exact vs `LzmaEnc_MemEncode`** (`rust_encode_matches_c_reference`).
 
-## L4 — Full corpus byte-exact
+## L4 — Full corpus byte-exact ✅
 
-- [ ] Byte-exact across corpus: zeros, text, executable, random, real CHD hunks.
-- [ ] All CHD hunk sizes (4096, 19584, 65536, …).
-- [ ] Decoder round-trips the whole corpus.
+- [x] Byte-exact across the corpus: empty/1/2-byte, zeros, 0xFF runs, text,
+      abc-period, counter, random, mixed, noisy — including inputs >64 KiB that
+      trigger the price-rebuild cadence and the `kNumOpts` overflow path.
+- [x] CHD hunk sizes covered (4096, 19584, 65536).
+- [x] Decoder round-trips the whole corpus (pure-Rust + C cross-check).
+- [ ] Optional: dump real CHD hunks as fixtures (synthetic sizes already covered).
 
 ## L5 — Polish & publish
 
@@ -73,6 +78,9 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 - 2026-06-15: Encoder symbol layer done (`encoder.rs`), driven by a greedy parser.
   Verified by round-trip through both the Rust and C decoders.
 - 2026-06-15: BT4 match finder done (`matchfinder/`), verified byte-exact vs C's
-  Bt4_MatchFinder_GetMatches across the corpus. Only the optimal parser (L3)
-  remains for full byte-exact encoding. Greedy stays as the encoder's parser until
-  GetOptimum lands, so the encoder keeps working throughout L3.
+  Bt4_MatchFinder_GetMatches across the corpus.
+- 2026-06-15: **L3 + L4 done — the encoder is byte-exact with LzmaEnc_MemEncode**
+  across a broad corpus (`optimum.rs` + `optimum_dp.rs`). Price tables, GetOptimum
+  DP, Backward, and the CodeOneBlock loop ported faithfully. Bug found & fixed:
+  the DP's `reps` must persist across iterations (len==1 steps leave them
+  unchanged). Remaining: L5 polish (remove `#![allow(dead_code)]`, docs, publish).

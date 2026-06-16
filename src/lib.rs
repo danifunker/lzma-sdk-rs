@@ -15,11 +15,9 @@
 //!
 //! ## Status
 //!
-//! Work in progress. Deterministic, independently-verifiable pieces are ported
-//! and unit-tested ([`LzmaProps`] normalization, the probability price table, and
-//! the range *encoder* primitives). The match finder ([`matchfinder`]) and the
-//! optimal parser ([`optimum`]) — the bulk of `encode` — are stubs pending the
-//! differential rig. See the milestone list in `CLAUDE.md`.
+//! [`encode`] is **byte-exact** with the C `LzmaEnc_MemEncode` across a broad
+//! corpus (verified by `cargo test --features cref`). The match finder, optimal
+//! parser, decoder, and symbol layer are all complete. See `ROADMAP.md`.
 
 // Temporary: many ported items are wired up but not yet reachable from `encode`
 // while the encoder is under construction. Remove once `optimum`/`encoder` land.
