@@ -32,10 +32,7 @@ const CRC_POLY: u32 = 0xEDB8_8320;
 
 /// `MatchFinder_GetHashMask` for `numHashBytes == 4`.
 fn get_hash_mask(history_size: u32) -> u32 {
-    let mut hs = history_size;
-    if hs != 0 {
-        hs -= 1;
-    }
+    let mut hs = history_size.saturating_sub(1);
     hs |= hs >> 1;
     hs |= hs >> 2;
     hs |= hs >> 4;

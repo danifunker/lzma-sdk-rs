@@ -36,11 +36,7 @@ pub(crate) fn get_matches_spec1(
     let mut len0: u32 = 0;
     let mut len1: u32 = 0;
 
-    let cm_check = if pos <= cyclic_buffer_size {
-        0
-    } else {
-        pos - cyclic_buffer_size
-    };
+    let cm_check = pos.saturating_sub(cyclic_buffer_size);
 
     if cm_check < cur_match {
         loop {
@@ -109,11 +105,7 @@ pub(crate) fn skip_matches_spec(
     let mut len0: u32 = 0;
     let mut len1: u32 = 0;
 
-    let cm_check = if pos <= cyclic_buffer_size {
-        0
-    } else {
-        pos - cyclic_buffer_size
-    };
+    let cm_check = pos.saturating_sub(cyclic_buffer_size);
 
     if cm_check < cur_match {
         loop {
