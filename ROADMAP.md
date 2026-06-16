@@ -33,12 +33,15 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 - [x] Round-trip: `decode_raw(encode(x)) == x` (pure Rust) **and** C decodes the
       Rust output. Driven by a greedy parser (valid, **not** byte-exact yet).
 
-## L2 — BT4 match finder
+## L2 — BT4 match finder ✅
 
-- [ ] Window / cyclic buffer + `ReadBlock` (init order: HighHash→LowHash→4→Read).
-- [ ] 2/3/4-byte CRC rolling hash (`hash.rs`).
-- [ ] BT4 `GetMatches` (cutValue=48; equal-length → smallest distance).
-- [ ] `Skip`; match-list fixtures vs C (optional shim).
+- [x] In-memory buffer (full input; CHD data fits one cyclic buffer, no streaming
+      window / normalization needed). `pos` starts at 1.
+- [x] 2/3/4-byte CRC rolling hash (`hash.rs` + CRC table).
+- [x] BT4 `GetMatches` (`GetMatchesSpec1` tree walk, cutValue=48) + `Skip`.
+- [x] **Verified byte-exact vs C**: match lists identical to
+      `Bt4_MatchFinder_GetMatches` across the corpus (via vtable shim,
+      `matchfinder::cref_tests`).
 
 ## L3 — Optimal parser
 
@@ -68,6 +71,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 - 2026-06-15: Decoder (`decoder.rs`) ported and verified decoding real C streams
   across the corpus. Shared probability model proven correct.
 - 2026-06-15: Encoder symbol layer done (`encoder.rs`), driven by a greedy parser.
-  Verified by round-trip through both the Rust and C decoders. All symbol encoders
-  exercised. Next: BT4 match finder (L2) then optimal parser (L3) for byte-exact
-  output — these swap out the parser only, leaving the symbol layer intact.
+  Verified by round-trip through both the Rust and C decoders.
+- 2026-06-15: BT4 match finder done (`matchfinder/`), verified byte-exact vs C's
+  Bt4_MatchFinder_GetMatches across the corpus. Only the optimal parser (L3)
+  remains for full byte-exact encoding. Greedy stays as the encoder's parser until
+  GetOptimum lands, so the encoder keeps working throughout L3.

@@ -7,6 +7,9 @@
 
 #include "LzmaEnc.h"
 #include "LzmaDec.h"
+#include "LzFind.h"
+
+#define SHIM_LZMA_MATCH_LEN_MAX 273
 
 static void *shim_alloc(ISzAllocPtr p, size_t size) {
     (void)p;
@@ -80,6 +83,48 @@ int lzma_sdk_rs_cref_props(unsigned char props5[5], int level, unsigned reduce_s
 
     LzmaEnc_Destroy(enc, &g_shim_alloc, &g_shim_alloc);
     return res;
+}
+
+/* Run the C BT4 match finder over src and dump, per position, the match pairs:
+ * out is filled with [numPairs, len0, dist0, len1, dist1, ...] for each position.
+ * dist values are 0-based (back-distance minus 1). *out_len receives the count of
+ * u32 written. Configured identically to the encoder (dict/fb/mc). */
+int lzma_sdk_rs_cref_matchfinder(const unsigned char *src, size_t src_len,
+                                 unsigned dict_size, unsigned num_fast_bytes, unsigned mc,
+                                 unsigned *out, size_t out_cap, size_t *out_len) {
+    CMatchFinder mf;
+    IMatchFinder2 vt;
+    UInt32 dist[600];
+    size_t oi = 0;
+
+    MatchFinder_Construct(&mf);
+    mf.btMode = 1;
+    mf.numHashBytes = 4;
+    mf.cutValue = mc;
+    MatchFinder_SET_DIRECT_INPUT_BUF(&mf, src, src_len);
+    if (!MatchFinder_Create(&mf, dict_size, 0, num_fast_bytes,
+                            SHIM_LZMA_MATCH_LEN_MAX + 1, &g_shim_alloc)) {
+        return SZ_ERROR_MEM;
+    }
+    MatchFinder_CreateVTable(&mf, &vt);
+    vt.Init(&mf);
+
+    while (vt.GetNumAvailableBytes(&mf) != 0) {
+        UInt32 *end = vt.GetMatches(&mf, dist);
+        size_t num = (size_t)(end - dist); /* count of u32 = pairs * 2 */
+        size_t i;
+        if (oi + 1 + num > out_cap) {
+            MatchFinder_Free(&mf, &g_shim_alloc);
+            return SZ_ERROR_OUTPUT_EOF;
+        }
+        out[oi++] = (unsigned)(num / 2);
+        for (i = 0; i < num; i++) {
+            out[oi++] = dist[i];
+        }
+    }
+    *out_len = oi;
+    MatchFinder_Free(&mf, &g_shim_alloc);
+    return SZ_OK;
 }
 
 /* Decode a raw LZMA stream into exactly out_len bytes, given the 5 props bytes.
