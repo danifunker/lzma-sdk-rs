@@ -1,14 +1,18 @@
-//! Differential tests against the C `LzmaEnc_MemEncode` reference.
+//! Offline gold-vector differential ("Method B" in
+//! `docs/comparing-against-the-c-oracle.md`): assert `encode == <bytes the C
+//! `LzmaEnc_MemEncode` produced>` without needing a C toolchain on the test
+//! machine.
 //!
-//! The end-to-end test ([`differential_against_gold`]) is `#[ignore]` until the
-//! encoder is implemented and gold vectors exist. Generate vectors with the C
-//! reference as described in `tests/gold/README.md`, then run:
+//! [`differential_against_gold`] is `#[ignore]` because the gold vectors are not
+//! committed by default. Generate them with the C reference (see the doc and
+//! `tests/gold/README.md`), drop the `.in`/`.lzma` pairs into `tests/gold/`, then:
 //!
 //! ```text
 //! cargo test --test differential -- --ignored
 //! ```
 //!
-//! The always-on test exercises the public API that already works.
+//! The always-on test guards the public `decoder_props` derivation across the API
+//! boundary.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,7 +54,7 @@ fn load_manifest() -> Vec<GoldCase> {
 }
 
 #[test]
-#[ignore = "requires generated gold vectors; see tests/gold/README.md (the `cref` feature is the primary differential rig)"]
+#[ignore = "requires committed gold vectors; see docs/comparing-against-the-c-oracle.md"]
 fn differential_against_gold() {
     let cases = load_manifest();
     if cases.is_empty() {

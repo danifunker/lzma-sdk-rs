@@ -10,8 +10,9 @@
 //!   since all to `kEmptyHashValue = 0`).
 //! - `matchMaxLen` = `fb` (the length cap), `cyclicBufferSize` = `dictSize + 1`,
 //!   `cutValue` = `mc`, `hashMask` = `GetHashMask(dictSize)`.
-//! - Match lists match C's `Bt4_MatchFinder_GetMatches` exactly (verified by
-//!   `tests/cref.rs`): increasing length, closest distance per length.
+//! - Match lists match C's `Bt4_MatchFinder_GetMatches` exactly (increasing
+//!   length, closest distance per length), verified out-of-tree against the C
+//!   oracle (see docs/comparing-against-the-c-oracle.md).
 
 pub mod bt4;
 pub mod hash;
@@ -219,19 +220,6 @@ impl<'a> MatchFinder<'a> {
         self.move_pos();
     }
 
-    /// Collect every position's match list (testing/debugging helper).
-    #[cfg(test)]
-    fn dump_all(input: &'a [u8], props: &LzmaProps) -> Vec<Vec<Match>> {
-        let mut mf = MatchFinder::new(input, props);
-        let mut all = Vec::with_capacity(input.len());
-        let mut out = Vec::new();
-        while mf.num_available() != 0 {
-            mf.get_matches(&mut out);
-            all.push(out.clone());
-        }
-        all
-    }
-
     /// Advance `num` positions, maintaining the tree but recording nothing
     /// (`MatchFinder_Skip` for BT4).
     pub fn skip(&mut self, num: u32) {
@@ -270,100 +258,5 @@ impl<'a> MatchFinder<'a> {
             );
             self.move_pos();
         }
-    }
-}
-
-#[cfg(all(test, feature = "cref"))]
-mod cref_tests {
-    use super::*;
-
-    unsafe extern "C" {
-        fn lzma_sdk_rs_cref_matchfinder(
-            src: *const u8,
-            src_len: usize,
-            dict_size: u32,
-            fb: u32,
-            mc: u32,
-            out: *mut u32,
-            out_cap: usize,
-            out_len: *mut usize,
-        ) -> i32;
-    }
-
-    /// Parse the C dump into per-position `(len, dist)` lists.
-    fn c_dump(input: &[u8], props: &LzmaProps) -> Vec<Vec<Match>> {
-        let mut buf = vec![0u32; input.len() * 140 + 16];
-        let mut out_len = 0usize;
-        let res = unsafe {
-            lzma_sdk_rs_cref_matchfinder(
-                input.as_ptr(),
-                input.len(),
-                props.dict_size,
-                props.fb,
-                props.mc,
-                buf.as_mut_ptr(),
-                buf.len(),
-                &mut out_len,
-            )
-        };
-        assert_eq!(res, 0, "C matchfinder returned {res}");
-        buf.truncate(out_len);
-
-        let mut all = Vec::new();
-        let mut i = 0usize;
-        while i < buf.len() {
-            let pairs = buf[i] as usize;
-            i += 1;
-            let mut v = Vec::with_capacity(pairs);
-            for _ in 0..pairs {
-                v.push(Match {
-                    len: buf[i],
-                    dist: buf[i + 1],
-                });
-                i += 2;
-            }
-            all.push(v);
-        }
-        all
-    }
-
-    fn check(name: &str, input: &[u8]) {
-        if input.is_empty() {
-            return;
-        }
-        let props = LzmaProps::for_level(8, input.len() as u32);
-        let rust = MatchFinder::dump_all(input, &props);
-        let c = c_dump(input, &props);
-        assert_eq!(
-            rust.len(),
-            c.len(),
-            "[{name}] position count: rust {} vs c {}",
-            rust.len(),
-            c.len()
-        );
-        for (pos, (r, cc)) in rust.iter().zip(c.iter()).enumerate() {
-            assert_eq!(r, cc, "[{name}] match list differs at position {pos}");
-        }
-    }
-
-    #[test]
-    fn matchfinder_matches_c_reference() {
-        check("zeros", &vec![0u8; 3000]);
-        check(
-            "text",
-            &b"the quick brown fox jumps over the lazy dog. ".repeat(64),
-        );
-        check("abc", &b"abcabcabcabc".repeat(120));
-        check(
-            "counter",
-            &(0..6000u32).map(|i| i as u8).collect::<Vec<_>>(),
-        );
-        let semi: Vec<u8> = (0..4000u32)
-            .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
-            .collect();
-        check("semi_random", &semi);
-        let mut mixed = semi.clone();
-        mixed.extend_from_slice(&semi);
-        check("mixed", &mixed);
     }
 }

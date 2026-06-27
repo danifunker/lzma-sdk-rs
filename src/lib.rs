@@ -16,8 +16,9 @@
 //! ## Status
 //!
 //! [`encode`] is **byte-exact** with the C `LzmaEnc_MemEncode` across a broad
-//! corpus (verified by `cargo test --features cref`). The match finder, optimal
-//! parser, decoder, and symbol layer are all complete. See `ROADMAP.md`.
+//! corpus, verified out-of-tree against the C oracle (see
+//! `docs/comparing-against-the-c-oracle.md`). The match finder, optimal parser,
+//! decoder, and symbol layer are all complete. See `ROADMAP.md`.
 
 mod price;
 mod props;
@@ -31,6 +32,9 @@ mod encoder;
 
 #[cfg(any(test, feature = "decode"))]
 mod decoder;
+
+#[cfg(test)]
+mod roundtrip_tests;
 
 pub use props::LzmaProps;
 

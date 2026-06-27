@@ -5,14 +5,16 @@ Build-out progress for the byte-exact LZMA SDK 23.01 encoder port. See
 
 Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 
-## Verification rig (the enabler)
+## Verification (against the C oracle)
 
-- [x] `cref` feature: `build.rs` + `cc` compiles the vendored C (`Z7_ST`) and a
-      shim exposing `encode`/`props`/`decode` over FFI (MSVC, VS 2026).
-- [x] C-only round-trip sanity test (proves the rig compiles & links on this box).
-- [x] `decoder_props` verified == C `LzmaEnc_WriteProperties` (all hunk sizes).
-- [~] `differential` test: Rust `encode` == C `LzmaEnc_MemEncode` — harness ready
-      (`rust_encode_matches_c_reference`), `#[ignore]` until the encoder lands.
+Byte-exactness was proven with a live FFI differential rig — the C SDK compiled
+via `cc` + a shim, asserting `encode == LzmaEnc_MemEncode` across the corpus,
+`decoder_props == LzmaEnc_WriteProperties`, and match lists ==
+`Bt4_MatchFinder_GetMatches`. That rig has since been **removed from the repo** to
+keep it pure Rust / zero-dependency; the full reproducible procedure is in
+[`docs/comparing-against-the-c-oracle.md`](docs/comparing-against-the-c-oracle.md).
+In-tree, [`src/roundtrip_tests.rs`](src/roundtrip_tests.rs) runs the corpus through
+`decode_raw(encode(x)) == x` on every `cargo test`.
 
 ## L0 — Range coder ✅
 
@@ -40,8 +42,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 - [x] 2/3/4-byte CRC rolling hash (`hash.rs` + CRC table).
 - [x] BT4 `GetMatches` (`GetMatchesSpec1` tree walk, cutValue=48) + `Skip`.
 - [x] **Verified byte-exact vs C**: match lists identical to
-      `Bt4_MatchFinder_GetMatches` across the corpus (via vtable shim,
-      `matchfinder::cref_tests`).
+      `Bt4_MatchFinder_GetMatches` across the corpus (via a vtable shim over the C
+      match finder — see `docs/comparing-against-the-c-oracle.md`).
 
 ## L3 — Optimal parser ✅
 
@@ -65,10 +67,11 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 
 - [x] Removed `#![allow(dead_code)]`; pruned dead items; `cargo clippy` clean.
 - [x] `cargo doc --no-deps` clean; `cargo fmt` applied.
-- [x] Version set to `0.1.0`.
-- [ ] Before publishing (needs human input): confirm `lzma-sdk-rs` is free on
-      crates.io (couldn't reach the registry from this environment) and fill the
-      `repository` URL in `Cargo.toml`, then `cargo publish` / tag.
+- [x] Version `0.2301.0` (scheme `0.<sdk-digits>.<patch>`); `repository` set.
+- [x] CI + crates.io publish pipeline wired; dry-run publish green on 3 OSes.
+- [x] Name `lzma-sdk-rs` confirmed free on crates.io.
+- [ ] `cargo publish` for real (needs the `CARGO_REGISTRY_TOKEN` secret, then
+      dispatch the publish workflow with `dry_run: false`).
 
 ---
 
@@ -92,3 +95,11 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done & verified
 - 2026-06-15: **L5 done — publish-ready.** Real-data differential added; dead code
   removed; clippy/doc/fmt clean; version 0.1.0. Only crates.io name check + repo
   URL remain (need human input). The port is complete.
+- 2026-06-16: Wired the CI + crates.io publish pipeline (mirrors
+  libzstd-bitexact-rs); pushed to GitHub; dry-run publish green on all 3 OSes.
+  Made `cc` an optional build-dep, then **removed the C oracle from the repo
+  entirely** — vendored C, FFI shim, `build.rs`, the `cc` dep, and the `cref`
+  feature. Byte-exactness is now verified out-of-tree per
+  `docs/comparing-against-the-c-oracle.md`; in-tree coverage is the pure-Rust
+  round-trip corpus (`src/roundtrip_tests.rs`). Crate is zero-dependency (runtime
+  *and* build): `cargo tree -e all` shows only the crate.

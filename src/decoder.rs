@@ -6,7 +6,8 @@
 //! property bytes and the known output length — the inverse of [`crate::encode`]
 //! together with [`crate::decoder_props`]. The ASM-optimized flat probability
 //! layout of the C is replaced with logical named arrays; the *coding order* is
-//! what must match, and it is verified against the C reference (`tests/cref.rs`).
+//! what must match, and it is verified out-of-tree against the C reference (see
+//! `docs/comparing-against-the-c-oracle.md`).
 //!
 //! Output fits in a single linear buffer (CHD reduces the dictionary to the hunk
 //! size), so no circular dictionary window is needed.

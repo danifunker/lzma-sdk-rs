@@ -19,13 +19,12 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # `cref` compiles the vendored 7-zip C oracle (cc finds gcc/clang/MSVC) and
-      # asserts encode() is byte-identical to LzmaEnc_MemEncode; `decode` enables
-      # the Rust decoder used by the round-trip cross-checks. Release mode keeps
-      # the differential corpus quick; debug-assert coverage is the job below.
-      # `--locked`: the committed Cargo.lock pins the build toolchain (cc); CI must
-      # use it verbatim and fail on drift.
-      - run: cargo test --release --locked --features "cref decode"
+      # Pure Rust, zero dependencies: the round-trip corpus (encode -> decode == in)
+      # runs as plain unit tests; `decode` also exercises the public decoder API.
+      # Byte-exactness vs the C `LzmaEnc_MemEncode` is verified out-of-tree — see
+      # docs/comparing-against-the-c-oracle.md. Release mode keeps the big corpus
+      # quick; the debug job below carries the debug-assertion coverage.
+      - run: cargo test --release --locked --features decode
 
   test-debug:
     runs-on: ubuntu-latest
@@ -33,7 +32,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked --features "cref decode"
+      - run: cargo test --locked --features decode
 
   lint:
     runs-on: ubuntu-latest
@@ -44,7 +43,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets --features "cref decode" -- -D warnings
+      - run: cargo clippy --locked --all-targets --features decode -- -D warnings
       - run: cargo doc --locked --no-deps
         env:
           RUSTDOCFLAGS: -D warnings

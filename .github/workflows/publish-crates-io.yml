@@ -1,8 +1,8 @@
 name: Publish to crates.io
 
-# This crate publishes as pure Rust: build.rs and the entire cref/ differential
-# rig are excluded from the package (see [package.exclude] in Cargo.toml), so the
-# normal `cargo publish` verification build runs and pulls in nothing.
+# This crate is pure Rust with zero dependencies (runtime and build) — no build.rs
+# and no vendored C. The normal `cargo publish` verification build runs and pulls
+# in nothing; the preflight below guards against any dev file ever leaking.
 #
 # Flow: tag the release (vX.Y.Z, matching Cargo.toml), then dispatch this workflow
 # with that tag (dry_run first, then for real). Requires the CARGO_REGISTRY_TOKEN
@@ -54,13 +54,13 @@ jobs:
           echo "--- Files in tarball ---"
           cat /tmp/package-files.txt
           # Internal/dev files must never ship (enforced by [package.exclude]).
-          # In particular the cref/ oracle (vendored C) and build.rs stay out, so
-          # the published crate is pure Rust.
+          # The crate is pure Rust with no build.rs and no vendored C, so the
+          # guard also fails if either ever reappears in a release.
           if grep -E '^(CLAUDE\.md|\.github/|cref/|build\.rs|target/)' /tmp/package-files.txt; then
             echo "::error::Internal files leaked into the package — check [package.exclude] in Cargo.toml."
             exit 1
           fi
-          # Cap the tarball so a stray large file (the vendored C, target/, …)
+          # Cap the tarball so a stray large file (vendored data, target/, …)
           # fails the release; the real package is tens of KiB.
           cargo package --no-verify --locked
           size=$(stat -c%s target/package/lzma-sdk-rs-*.crate)

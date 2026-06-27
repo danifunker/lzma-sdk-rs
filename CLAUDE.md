@@ -22,33 +22,34 @@ This is bit-exactness-first work: a "working" encoder that produces valid LZMA i
 ## Commands
 
 ```sh
-cargo build                                    # build the library (pure Rust)
-cargo test                                     # pure-Rust: round-trips, props, unit tests
+cargo build                                    # build the library (pure Rust, zero deps)
+cargo test                                     # round-trips, props, unit tests
+cargo test --features decode                   # + the public decoder API surface
 cargo test props                               # run one module's tests (substring filter)
-cargo test --features "cref decode"            # differential vs the compiled C oracle
-cargo clippy --all-targets --features "cref decode" -- -D warnings   # lint as CI does
+cargo clippy --all-targets --features decode -- -D warnings   # lint as CI does
 cargo fmt                                       # format
 cargo doc --open                               # render the porting notes in module docs
 ```
 
-`encode` is byte-exact with `LzmaEnc_MemEncode`; the `cref` feature compiles the
-vendored C oracle and `rust_encode_matches_c_reference` /
-`rust_encode_matches_c_on_real_data` assert byte parity. CI (`.github/workflows/`)
-runs `cargo test --features "cref decode"` on Linux/Windows/macOS plus a lint job;
-`publish-crates-io.yml` is a tag-dispatched release with a version/slim-tarball
-preflight. The published crate excludes `build.rs` + `cref/`, so it ships as pure
-Rust (zero dependencies).
+`encode` is byte-exact with `LzmaEnc_MemEncode`. That guarantee is verified
+against the real C **out-of-tree** — the C is not vendored here, keeping the crate
+pure Rust with zero dependencies (runtime *and* build). The reproducible procedure
+(build.rs + FFI shim + harness) is in
+[`docs/comparing-against-the-c-oracle.md`](docs/comparing-against-the-c-oracle.md);
+the in-tree tests are the pure-Rust round-trip corpus (`src/roundtrip_tests.rs`).
+CI (`.github/workflows/`) runs `cargo test --features decode` on
+Linux/Windows/macOS plus a lint job; `publish-crates-io.yml` is a tag-dispatched
+release with a version/slim-tarball preflight.
 
-## Source of truth: the vendored C SDK
+## Source of truth: the C SDK (external)
 
-The differential oracle is the **public-domain 7-zip LZMA SDK 23.01** C, vendored
-in-repo at **`cref/vendor/lzma/`** (the subset needed for single-threaded encode +
-decode); `build.rs` compiles it under the `cref` feature. (`LZMA_SDK_C_DIR`
-overrides the path, e.g. to point at an external `mame/3rdparty/lzma/C/` checkout,
-which is where the port was originally transcribed from.) When porting or
-debugging a divergence, **read the C** — do not reconstruct logic from memory.
-Module doc-comments cite specific `LzmaEnc.c` / `LzFind.c` line numbers; keep those
-citations accurate when you touch the code.
+The reference is the **public-domain 7-zip LZMA SDK 23.01** C. It is **not**
+vendored in this repo. To port or debug a divergence, get the SDK (see
+[`docs/comparing-against-the-c-oracle.md`](docs/comparing-against-the-c-oracle.md)
+— `LZMA_SDK_C_DIR` points the differential rig at it; the port was originally
+transcribed from `mame/3rdparty/lzma/C/`) and **read the C** — do not reconstruct
+logic from memory. Module doc-comments cite specific `LzmaEnc.c` / `LzFind.c` line
+numbers; keep those citations accurate when you touch the code.
 
 Files in scope (single-threaded encode + decode-for-tests):
 
@@ -158,16 +159,24 @@ vendored SDK.
 
 ## Differential testing
 
-The whole project hinges on a differential rig: generate gold vectors with the C
-reference, then assert `encode == gold` byte-for-byte and round-trip via the
-ported decoder. See `tests/gold/README.md` for the generator (compile the
-vendored C with `Z7_ST` defined) and the manifest format. Corpus: all-zeros,
-repetitive text, an executable, random data, and real CHD hunks at 4096 / 19584 /
-65536 / …
+Byte-exactness is verified against the C `LzmaEnc_MemEncode` **out-of-tree** (the C
+is not vendored). Two reproducible procedures are documented in full —
+[`docs/comparing-against-the-c-oracle.md`](docs/comparing-against-the-c-oracle.md):
 
-**The single highest-value next step is standing up this rig** (ideally a
-`build.rs` + `cc` path that compiles the vendored C to auto-generate gold, so the
-other planned SDK ports can reuse it).
+- **Live FFI rig** (recommended): a `cref` feature (optional `cc` build-dep) builds
+  the SDK from `LZMA_SDK_C_DIR` + an FFI shim, and `cargo test --features cref`
+  asserts `encode == LzmaEnc_MemEncode` byte-for-byte (plus `decoder_props`,
+  round-trips, and real-file chunks at CHD hunk sizes).
+- **Offline gold vectors**: generate expected bytes once with the C, commit them,
+  and let [`tests/differential.rs`](tests/differential.rs) assert `encode == gold`
+  (corpus: all-zeros, repetitive text, random data, real CHD hunks at 4096 / 19584
+  / 65536 / …).
+
+In-tree, [`src/roundtrip_tests.rs`](src/roundtrip_tests.rs) runs the same corpus
+through `decode_raw(encode(x)) == x` (pure Rust, no oracle) on every `cargo test`.
+The rig was developed in-tree and later removed to keep the repo pure Rust; the
+exact `build.rs`/shim/harness are reproduced in the doc and recoverable from git
+history.
 
 ## Milestones
 
@@ -186,10 +195,10 @@ other planned SDK ports can reuse it).
   stake; idiomatic refactors are fine for plumbing (allocation, I/O batching) that
   cannot affect output bytes — e.g. `rangecoder` writes to a `Vec` instead of the
   C `RC_BUF_SIZE` staging buffer.
-- `#![allow(dead_code)]` in `lib.rs` is temporary scaffolding; remove it once
-  `encoder` wires everything together.
-- Edition **2024** (resolver 3), MSRV **1.85**. The crate has **zero third-party
-  dependencies** (pure `std`) — keep it that way; it removes any chance of
-  upstream code drifting the output bytes. If a dep is genuinely needed (e.g.
-  `cc` to compile the vendored C for the gold-vector rig, which would be a
-  `dev-dependency` only), pin it to the latest release at the time it's added.
+- Edition **2024** (resolver 3), MSRV **1.85**. The crate has **zero
+  dependencies** (pure `std`) — runtime *and* build; there is no `build.rs` and no
+  vendored C (verify with `cargo tree -e all`, which shows only the crate). Keep it
+  that way; it removes any chance of upstream code drifting the output bytes. The C
+  oracle for differential testing is set up out-of-tree on demand (see
+  [`docs/comparing-against-the-c-oracle.md`](docs/comparing-against-the-c-oracle.md));
+  if a runtime dep ever becomes genuinely necessary, pin it to the latest release.

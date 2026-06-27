@@ -5,8 +5,8 @@ name = "lzma-sdk-rs"
 # with (23.01 -> 2301); the patch counts our own fixes against that target
 # (0.2301.1, 0.2301.2, ...). The leading 0 marks the public API as still
 # unstable. Retargeting a new SDK bumps the minor. Keep in sync with the git tag
-# (v0.2301.0).
-version = "0.2301.0"
+# (v0.2301.1).
+version = "0.2301.1"
 edition = "2024"
 rust-version = "1.85"
 license = "BSD-3-Clause"
@@ -16,32 +16,24 @@ documentation = "https://docs.rs/lzma-sdk-rs"
 keywords = ["lzma", "compression", "7zip", "chd", "encoder"]
 categories = ["compression"]
 readme = "README.md"
-# The published crate is a pure-Rust, dependency-free library plus its proof
-# (src, tests, README/ROADMAP/LICENSE). Drop the AI dev guide, the CI config, and
-# the entire `cref/` differential rig — the vendored C oracle, the FFI shim, and
-# build.rs — none of which a consumer needs.
-exclude = ["/.github", "/CLAUDE.md", "/cref", "/build.rs"]
+# The published crate is the pure-Rust library plus its proof (src, tests,
+# README/ROADMAP/LICENSE). Drop the AI dev guide and the CI config.
+exclude = ["/.github", "/CLAUDE.md"]
 
 [features]
 default = []
 # Exposes `decode_raw` to external consumers. The decoder is always compiled in
 # test builds for round-trip self-tests regardless of this feature.
 decode = []
-# Dev/test only: compile the vendored 7-zip C SDK via build.rs and expose it over
-# FFI so tests can diff the Rust output against `LzmaEnc_MemEncode` byte-for-byte.
-# Requires a C compiler. Not usable from the published crate (build.rs + cref/ are
-# excluded); run it from a repo checkout: `cargo test --features "cref decode"`.
-cref = []
+
+# This crate has zero dependencies — runtime and build. Byte-exactness is verified
+# against the C `LzmaEnc_MemEncode` oracle out-of-tree; see
+# docs/comparing-against-the-c-oracle.md for the reproducible procedure.
 
 [lib]
 name = "lzma_sdk_rs"
 
-[build-dependencies]
-# Only used by build.rs under the `cref` feature (a repo checkout); the published
-# crate excludes build.rs, so consumers pull in nothing.
-cc = "1.2.64"
-
 [profile.dev]
-# The differential tests push real files and the full corpus through both the
-# Rust and C encoders; opt-level 1 keeps debug test runs brisk.
+# The round-trip tests push the full corpus through the encoder and decoder;
+# opt-level 1 keeps debug test runs brisk.
 opt-level = 1

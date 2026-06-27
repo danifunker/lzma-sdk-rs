@@ -10,12 +10,32 @@ fixes against that target.
 
 ## [Unreleased]
 
+## [0.2301.1]
+
+Repository hygiene only — **no change to encoder or decoder output**; the bytes
+produced are identical to 0.2301.0. The crate is now pure Rust with **zero
+dependencies, runtime *and* build**.
+
+### Changed
+
+- Removed the in-tree C differential oracle: the vendored 7-zip SDK C, the FFI
+  shim, `build.rs`, the optional `cc` build-dependency, and the `cref` feature.
+- Byte-exactness against `LzmaEnc_MemEncode` is now verified out-of-tree; the
+  reproducible procedure (a live FFI rig and an offline gold-vector path) is
+  documented in `docs/comparing-against-the-c-oracle.md`.
+
+### Added
+
+- `src/roundtrip_tests.rs`: a pure-Rust round-trip corpus (`decode_raw(encode(x))
+  == x`) run by a plain `cargo test`, covering the encoder's hazards and the CHD
+  hunk sizes.
+
 ## [0.2301.0]
 
 First release. A pure-Rust, zero-runtime-dependency port of the single-threaded
 7-zip LZMA SDK 23.01 encoder whose output is **byte-identical to
-`LzmaEnc_MemEncode`**, enforced by differential testing against the vendored C on
-every path.
+`LzmaEnc_MemEncode`**, with an in-tree differential rig (the `cref` feature)
+compiling the vendored public-domain C and asserting parity on every path.
 
 ### Encoder (byte-identical to `LzmaEnc_MemEncode`)
 
@@ -38,6 +58,6 @@ every path.
 
 ### Testing
 
-- `cref` differential feature: `build.rs` compiles the vendored public-domain
-  LZMA SDK C and the suite asserts byte-for-byte parity across a broad synthetic
-  corpus and real files chunked at CHD hunk sizes (4096 / 19584 / 65536).
+- `cref` differential feature: `build.rs` compiles the vendored public-domain LZMA
+  SDK C and the suite asserts byte-for-byte parity across a broad synthetic corpus
+  and real files chunked at CHD hunk sizes (4096 / 19584 / 65536).

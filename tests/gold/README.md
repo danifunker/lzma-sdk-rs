@@ -2,7 +2,9 @@
 
 Each gold case proves `lzma_sdk_rs::encode(input, props)` is **byte-identical** to
 the C `LzmaEnc_MemEncode` reference. The harness lives in
-[`tests/differential.rs`](../differential.rs).
+[`tests/differential.rs`](../differential.rs). This is "Method B" of
+[`docs/comparing-against-the-c-oracle.md`](../../docs/comparing-against-the-c-oracle.md)
+— the offline path for environments without a C compiler.
 
 ## Layout
 
@@ -24,8 +26,9 @@ chd_hunk_19584 8      19584
 
 ## Generating vectors with the C reference
 
-The vendored SDK is at `../mame/3rdparty/lzma/C/` (relative to the repo root).
-Compile a small generator against it — single-threaded build, so define `Z7_ST`:
+Get the 7-zip LZMA SDK 23.01 (it is **not** vendored in this repo — see the doc
+linked above; e.g. an external `../mame/3rdparty/lzma/C/` checkout). Compile a
+small generator against it — single-threaded build, so define `Z7_ST`:
 
 ```c
 /* gen_gold.c — emit dst[0..dlen] for a given src + (level, reduceSize) */

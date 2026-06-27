@@ -42,15 +42,19 @@ bit-exactness hazards, and [`ROADMAP.md`](ROADMAP.md) for milestone history.
 ## Testing
 
 ```sh
-cargo test                            # pure-Rust: round-trips, props, unit tests
-cargo test --features "cref decode"   # differential vs the compiled C reference
+cargo test                  # round-trips, props, unit tests
+cargo test --features decode # + the public decoder API surface
 ```
 
-The `cref` feature compiles the vendored 7-zip C via `build.rs` and asserts the
-Rust output equals `LzmaEnc_MemEncode` byte-for-byte across a broad corpus and
-over real files chunked at CHD hunk sizes. (A file-based gold-vector rig also
-exists for environments without a C compiler; see
-[`tests/gold/README.md`](tests/gold/README.md).)
+The in-tree tests are pure Rust: a broad corpus is driven through
+`decode_raw(encode(x)) == x` ([`src/roundtrip_tests.rs`](src/roundtrip_tests.rs)),
+proving the encoder emits valid LZMA the decoder reads back exactly.
+
+**Byte-exactness vs the C `LzmaEnc_MemEncode`** — the crate's whole reason to
+exist — is verified **out-of-tree** so the published crate stays pure Rust with
+zero dependencies. The reproducible procedure (build the 7-zip SDK with a small
+FFI shim and diff the two encoders) is documented step-by-step in
+[`docs/comparing-against-the-c-oracle.md`](docs/comparing-against-the-c-oracle.md).
 
 ## License
 
