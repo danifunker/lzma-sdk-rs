@@ -11,6 +11,8 @@
 //!   contract: the tree yields strictly increasing lengths, and for a given length
 //!   the closest (smallest) distance.
 
+use alloc::vec::Vec;
+
 use super::Match;
 
 const EMPTY_HASH_VALUE: u32 = 0;

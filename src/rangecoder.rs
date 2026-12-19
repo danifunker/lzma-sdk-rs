@@ -16,6 +16,8 @@
 //! `RC_BUF_SIZE` staging buffer and `RangeEnc_FlushStream` are I/O batching that
 //! does not affect the emitted bytes, so they are omitted.
 
+use alloc::vec::Vec;
+
 use crate::state::{BIT_MODEL_TOTAL, NUM_BIT_MODEL_TOTAL_BITS, NUM_MOVE_BITS, TOP_VALUE};
 
 /// LZMA range encoder writing to an in-memory buffer.

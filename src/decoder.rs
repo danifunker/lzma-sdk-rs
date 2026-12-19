@@ -12,6 +12,8 @@
 //! Output fits in a single linear buffer (CHD reduces the dictionary to the hunk
 //! size), so no circular dictionary window is needed.
 
+use alloc::vec::Vec;
+
 use crate::state::{
     BIT_MODEL_TOTAL, END_POS_MODEL_INDEX, MATCH_LEN_MIN, NUM_ALIGN_BITS, NUM_BIT_MODEL_TOTAL_BITS,
     NUM_FULL_DISTANCES, NUM_LEN_TO_POS_STATES, NUM_MOVE_BITS, NUM_POS_SLOT_BITS, NUM_STATES,

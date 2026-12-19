@@ -21,7 +21,9 @@ readme = "README.md"
 exclude = ["/.github", "/CLAUDE.md"]
 
 [features]
-default = []
+default = ["std"]
+std = []
+
 # Exposes `decode_raw` to external consumers. The decoder is always compiled in
 # test builds for round-trip self-tests regardless of this feature.
 decode = []

@@ -10,6 +10,8 @@
 // (e.g. a rep index is also the encoded rep distance).
 #![allow(clippy::needless_range_loop)]
 
+use alloc::vec::Vec;
+
 use crate::matchfinder::{Match, MatchFinder};
 use crate::optimum::{
     self, INFINITY_PRICE, MARK_LIT, NUM_OPTS, Optimal, Prices, REP_LEN_COUNT, len_price_update,

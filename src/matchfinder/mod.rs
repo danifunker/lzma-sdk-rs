@@ -14,6 +14,8 @@
 //!   length, closest distance per length), verified out-of-tree against the C
 //!   oracle (see docs/comparing-against-the-c-oracle.md).
 
+use alloc::vec::Vec;
+
 pub mod bt4;
 pub mod hash;
 

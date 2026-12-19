@@ -20,6 +20,13 @@
 //! `docs/comparing-against-the-c-oracle.md`). The match finder, optimal parser,
 //! decoder, and symbol layer are all complete. See `ROADMAP.md`.
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+use alloc::vec::Vec;
+
+#[macro_use]
+extern crate alloc;
+
 mod price;
 mod props;
 mod rangecoder;
